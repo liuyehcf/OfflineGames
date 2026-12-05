@@ -12,6 +12,9 @@ struct MilitaryView: View {
     @State private var showingRestart = false
     @State private var showingLog = false
     @State private var zoom = false
+    @State private var showingLayouts = false
+    @State private var savingLayout = false
+    @State private var layoutTitle = ""
 
     var body: some View {
         GeometryReader { geometry in
@@ -63,8 +66,11 @@ struct MilitaryView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(14).background(.white, in: RoundedRectangle(cornerRadius: 14))
 
                     if game.state.phase == .deployment {
-                        HStack(spacing: 10) {
-                            ArcadeButton(title: "随机布阵", icon: "shuffle", tint: ArcadeStyle.green) { game.shuffleDeployment() }
+                        VStack(spacing: 10) {
+                            HStack(spacing: 10) {
+                                ArcadeButton(title: "布局库", icon: "square.grid.3x3", tint: ArcadeStyle.green) { showingLayouts = true }.accessibilityIdentifier("military.layouts")
+                                ArcadeButton(title: "保存布局", icon: "square.and.arrow.down", tint: ArcadeStyle.green) { layoutTitle = ""; savingLayout = true }.accessibilityIdentifier("military.saveLayout")
+                            }
                             Button { game.begin() } label: {
                                 Label("开始对局", systemImage: "play.fill").font(.headline)
                                     .frame(maxWidth: .infinity, minHeight: 62).foregroundStyle(.white)
@@ -99,7 +105,7 @@ struct MilitaryView: View {
             RulesSheet(title: "四国军棋怎么玩", rules: [
                 "你控制下方红军，与对面的金方 AI 组队，对抗左右两方 AI。依次轮流行棋。仅己方棋子的身份可见，AI 也按暗棋信息选择走法。",
                 "每方 25 枚：司令、军长各 1；师长、旅长、团长、营长各 2；连长、排长、工兵、地雷各 3；炸弹 2、军旗 1。布阵时点击两枚红棋交换；军旗必须在大本营，地雷在后两排，炸弹不能在第一排。",
-                "公路走一步。铁路可沿线走多步，中途不能穿过棋子；普通棋子可沿直线或铁路弯道行进，工兵可以在铁路岔口转弯。营地内的棋子不会被攻击，也不能吃队友的棋子。",
+                "公路走一步。铁路可沿线走多步，中途不能穿过棋子。四个角的弧形铁路连接相邻两家的边路，普通棋子也可通过；只有工兵可在直角岔口转弯。营地内的棋子不会被攻击，也不能吃队友的棋子。",
                 "司令 > 军长 > 师长 > 旅长 > 团长 > 营长 > 连长 > 排长 > 工兵。同级相遇同归于尽；炸弹与非军旗棋子同归于尽；工兵可排雷，其他棋子碰地雷阵亡。",
                 "军旗和地雷不能移动；任何棋子进入大本营后不能再移动。司令阵亡时亮出军旗。夺取军旗或使某方无棋可走，该方出局，其余棋子移除。对方两军全部出局时获胜。",
                 "连续 300 步无战斗判和棋。返回大厅或切入后台会停止 AI 并保存棋局；你的部队出局后，可以继续观看 AI 队友作战。"
@@ -108,6 +114,12 @@ struct MilitaryView: View {
         .sheet(isPresented: $showingLog) {
             RulesSheet(title: "本局战报", rules: game.state.log.isEmpty ? ["尚未发生行棋。"] : game.state.log)
         }
+        .sheet(isPresented: $showingLayouts) { ArmyLayoutsView(game: game) }
+        .alert("保存自定义布局", isPresented: $savingLayout) {
+            TextField("布局名称", text: $layoutTitle)
+            Button("保存") { game.saveLayout(named: layoutTitle) }
+            Button("取消", role: .cancel) { }
+        } message: { Text("同名布局会更新。保存后，下次布阵默认使用此布局。") }
         .task(id: "\(game.state.phase.rawValue)-\(game.state.ply)-\(game.state.currentPlayer)-\(game.paused)-\(scenePhase == .active)") {
             guard game.state.phase == .playing, game.state.currentPlayer != 0, !game.paused, scenePhase == .active else { return }
             do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
@@ -137,7 +149,13 @@ struct MilitaryBoardView: View {
                     for station in game.board.stations {
                         let a = station.position
                         for b in game.board.roads[a] ?? [] where a.y * 17 + a.x < b.y * 17 + b.x {
-                            var path = Path(); path.move(to: center(a)); path.addLine(to: center(b))
+                            var path = Path(); path.move(to: center(a))
+                            if let curve = game.board.curveDirections(from: a, to: b) {
+                                let start = center(a), end = center(b), handle = unit * 0.25
+                                path.addCurve(to: end,
+                                              control1: CGPoint(x: start.x + CGFloat(curve.incoming.x) * handle, y: start.y + CGFloat(curve.incoming.y) * handle),
+                                              control2: CGPoint(x: end.x - CGFloat(curve.outgoing.x) * handle, y: end.y - CGFloat(curve.outgoing.y) * handle))
+                            } else { path.addLine(to: center(b)) }
                             if game.board.rails[a]?.contains(b) == true {
                                 context.stroke(path, with: .color(ArcadeStyle.green.opacity(0.45)), lineWidth: max(2, unit * 0.1))
                                 context.stroke(path, with: .color(.white.opacity(0.9)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
@@ -148,7 +166,6 @@ struct MilitaryBoardView: View {
                 ForEach(game.board.stations, id: \.position) { station in
                     let piece = pieces[station.position]
                     let highlighted = destinations.contains(station.position)
-                    Button { game.tap(station.position) } label: {
                         ZStack {
                             if station.isCamp {
                                 Circle().fill(ArcadeStyle.green.opacity(0.1))
@@ -167,18 +184,24 @@ struct MilitaryBoardView: View {
                                 Image(systemName: "flag").font(.system(size: unit * 0.4)).foregroundStyle(ArcadeStyle.orange.opacity(0.5))
                             }
                             if highlighted {
-                                RoundedRectangle(cornerRadius: unit * 0.17).fill(ArcadeStyle.green.opacity(0.24))
-                                Circle().fill(ArcadeStyle.green).frame(width: unit * 0.28, height: unit * 0.28)
+                                RoundedRectangle(cornerRadius: unit * 0.17).fill((piece == nil ? ArcadeStyle.green : Color.red).opacity(0.24))
+                                if piece != nil {
+                                    Image(systemName: "scope").font(.system(size: unit * 0.8, weight: .bold)).foregroundStyle(.white)
+                                } else { Circle().fill(ArcadeStyle.green).frame(width: unit * 0.28, height: unit * 0.28) }
                             }
                             if piece?.id == game.selected && piece != nil {
                                 RoundedRectangle(cornerRadius: unit * 0.17).stroke(.yellow, lineWidth: 2.5)
                             }
                         }.frame(width: unit * 0.87, height: unit * 0.87)
-                    }
-                    .buttonStyle(.plain)
+                    .frame(width: unit, height: unit)
+                    .contentShape(Rectangle())
+                    .onTapGesture { game.tap(station.position) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { game.tap(station.position) }
                     .position(x: (CGFloat(station.position.x) + 0.5) * unit, y: (CGFloat(station.position.y) + 0.5) * unit)
                     .accessibilityLabel(accessibilityLabel(station, piece: piece))
-                    .accessibilityValue(highlighted ? "可移动到此处" : piece?.id == game.selected && piece != nil ? "已选择" : "")
+                    .accessibilityValue(highlighted ? (piece == nil ? "可移动到此处" : "可攻击") : piece?.id == game.selected && piece != nil ? "已选择" : "")
                     .accessibilityIdentifier("military.cell.\(station.position.x).\(station.position.y)")
                 }
             }

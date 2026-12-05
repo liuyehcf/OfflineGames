@@ -82,14 +82,14 @@ struct MilitaryBoard {
             connect(.init(x: 5, y: value), .init(x: 6, y: value), railway: true)
             connect(.init(x: 10, y: value), .init(x: 11, y: value), railway: true)
         }
-        // The four curved tracks belong to the outer railway loop. Ordinary
-        // pieces may follow a bend; only engineers may turn at a junction.
+        // Each curved track joins the side rails of two neighboring countries.
+        // Its tangents follow those side rails; only engineers turn at junctions.
         var curves: [ArmyPosition: [ArmyPosition: (incoming: RailDirection, outgoing: RailDirection)]] = [:]
         let bends: [(ArmyPosition, ArmyPosition, RailDirection, RailDirection)] = [
-            (.init(x: 10, y: 11), .init(x: 11, y: 10), .init(x: 1, y: 0), .init(x: 0, y: -1)),
-            (.init(x: 11, y: 6), .init(x: 10, y: 5), .init(x: 0, y: -1), .init(x: -1, y: 0)),
-            (.init(x: 6, y: 5), .init(x: 5, y: 6), .init(x: -1, y: 0), .init(x: 0, y: 1)),
-            (.init(x: 5, y: 10), .init(x: 6, y: 11), .init(x: 0, y: 1), .init(x: 1, y: 0))
+            (.init(x: 10, y: 11), .init(x: 11, y: 10), .init(x: 0, y: -1), .init(x: 1, y: 0)),
+            (.init(x: 11, y: 6), .init(x: 10, y: 5), .init(x: -1, y: 0), .init(x: 0, y: -1)),
+            (.init(x: 6, y: 5), .init(x: 5, y: 6), .init(x: 0, y: 1), .init(x: -1, y: 0)),
+            (.init(x: 5, y: 10), .init(x: 6, y: 11), .init(x: 1, y: 0), .init(x: 0, y: 1))
         ]
         for (a, b, incoming, outgoing) in bends {
             connect(a, b, railway: true)
@@ -98,6 +98,10 @@ struct MilitaryBoard {
         }
         stations = all; lookup = Dictionary(uniqueKeysWithValues: all.map { ($0.position, $0) })
         self.roads = roads; self.rails = rails; self.curves = curves
+    }
+
+    func curveDirections(from a: ArmyPosition, to b: ArmyPosition) -> (incoming: RailDirection, outgoing: RailDirection)? {
+        curves[a]?[b]
     }
 
     func destinations(for piece: ArmyPiece, pieces: [ArmyPiece]) -> Set<ArmyPosition> {

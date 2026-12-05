@@ -4,18 +4,32 @@ struct ArcadeView: View {
     @StateObject private var sudoku: SudokuGame
     @StateObject private var tetris: TetrisGame
     @StateObject private var military: MilitaryGame
+    @StateObject private var doudizhu: DoudizhuGame
+    @StateObject private var spider: SpiderGame
     @AppStorage("haptics") private var haptics = true
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
         var defaults = UserDefaults.standard
+        var militaryFixture: MilitaryState?
+        var spiderFixture: SpiderState?
         #if DEBUG
         if let suite = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_STORAGE"],
-           let testDefaults = UserDefaults(suiteName: suite) { defaults = testDefaults }
+           let testDefaults = UserDefaults(suiteName: suite) {
+            defaults = testDefaults
+            if let fixture = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_MILITARY_STATE"] {
+                militaryFixture = try? JSONDecoder().decode(MilitaryState.self, from: Data(fixture.utf8))
+            }
+            if let fixture = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_SPIDER_STATE"] {
+                spiderFixture = try? JSONDecoder().decode(SpiderState.self, from: Data(fixture.utf8))
+            }
+        }
         #endif
         _sudoku = StateObject(wrappedValue: SudokuGame(defaults: defaults))
         _tetris = StateObject(wrappedValue: TetrisGame(defaults: defaults))
-        _military = StateObject(wrappedValue: MilitaryGame(defaults: defaults))
+        _military = StateObject(wrappedValue: MilitaryGame(defaults: defaults, initialState: militaryFixture))
+        _doudizhu = StateObject(wrappedValue: DoudizhuGame(defaults: defaults))
+        _spider = StateObject(wrappedValue: SpiderGame(defaults: defaults, initialState: spiderFixture))
     }
 
     var body: some View {
@@ -58,6 +72,14 @@ struct ArcadeView: View {
                         gameCard(title: "俄罗斯方块", subtitle: "旋转、落下、再来一局", tag: "街机 · 无限挑战", color: ArcadeStyle.orange,
                                  status: "最高分 \(tetris.highScore)", illustration: .tetris)
                     }.accessibilityIdentifier("game.tetris")
+                    NavigationLink { DoudizhuView(game: doudizhu) } label: {
+                        gameCard(title: "斗地主", subtitle: "叫地主，和 AI 斗智斗勇", tag: "扑克 · 三人对局", color: ArcadeStyle.orange,
+                                 status: "累计积分 \(doudizhu.points)", illustration: .poker)
+                    }.accessibilityIdentifier("game.doudizhu")
+                    NavigationLink { SpiderView(game: spider) } label: {
+                        gameCard(title: "蜘蛛纸牌", subtitle: "熟悉的纸牌，安静的乐趣", tag: "经典 · 三种花色难度", color: ArcadeStyle.green,
+                                 status: "\(spider.state.mode.name) · \(spider.state.completed.count) / 8 组", illustration: .spider)
+                    }.accessibilityIdentifier("game.spider")
 
                     HStack {
                         Image(systemName: "cloud.sun")
@@ -73,7 +95,7 @@ struct ArcadeView: View {
         .tint(ArcadeStyle.purple)
         .preferredColorScheme(.light)
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { sudoku.save(); tetris.pause(); military.save() }
+            if phase != .active { sudoku.save(); tetris.pause(); military.save(); doudizhu.paused = true; doudizhu.save(); spider.save() }
         }
     }
 
@@ -98,7 +120,7 @@ struct ArcadeView: View {
 }
 
 struct CardArt: View {
-    enum Kind { case sudoku, military, tetris }
+    enum Kind { case sudoku, military, tetris, poker, spider }
     let kind: Kind
     let color: Color
 
@@ -129,6 +151,11 @@ struct CardArt: View {
                         RoundedRectangle(cornerRadius: 3).fill(cells.contains(i) ? color : color.opacity(0.04)).frame(height: 15)
                     }
                 }.padding(12)
+            case .poker, .spider:
+                ZStack {
+                    CardFace(card: .init(id: 0, rank: kind == .poker ? 17 : 13, suit: 1)).frame(width: 46, height: 65).rotationEffect(.degrees(-14)).offset(x: -12, y: -5)
+                    CardFace(card: .init(id: 1, rank: kind == .poker ? 14 : 12, suit: 0)).frame(width: 46, height: 65).rotationEffect(.degrees(10)).offset(x: 13, y: 8)
+                }
             }
         }.foregroundStyle(color).rotationEffect(.degrees(-6))
         .accessibilityHidden(true)

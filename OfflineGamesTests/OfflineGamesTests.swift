@@ -160,8 +160,10 @@ struct OfflineGamesTests {
 
     @Test func militaryCurvedRailwayCampsAndHeadquarters() {
         let board = MilitaryBoard.standard
-        let soldier = ArmyPiece(owner: 0, kind: .platoon, position: .init(x: 8, y: 11))
-        #expect(board.destinations(for: soldier, pieces: [soldier]).contains(.init(x: 11, y: 8)))
+        let soldier = ArmyPiece(owner: 0, kind: .platoon, position: .init(x: 10, y: 12))
+        #expect(board.destinations(for: soldier, pieces: [soldier]).contains(.init(x: 12, y: 10)))
+        let frontline = ArmyPiece(owner: 0, kind: .platoon, position: .init(x: 8, y: 11))
+        #expect(!board.destinations(for: frontline, pieces: [frontline]).contains(.init(x: 11, y: 8)))
         let attacker = ArmyPiece(owner: 0, kind: .army, position: .init(x: 11, y: 9))
         let protected = ArmyPiece(owner: 1, kind: .engineer, position: MilitaryBoard.position(owner: 1, row: 1, column: 1))
         #expect(!board.destinations(for: attacker, pieces: [attacker, protected]).contains(protected.position))
@@ -169,6 +171,45 @@ struct OfflineGamesTests {
         #expect(board.destinations(for: headquarters, pieces: [headquarters]).isEmpty)
         var mine = soldier; mine.kind = .mine
         #expect(board.destinations(for: mine, pieces: [mine]).isEmpty)
+    }
+
+    @Test func militarySideRailwayBendsConnectAllFourCountriesBothWays() {
+        let board = MilitaryBoard.standard
+        func rotate(_ point: ArmyPosition, _ count: Int) -> ArmyPosition {
+            var point = point
+            for _ in 0..<count { point = .init(x: 16 - point.y, y: point.x) }
+            return point
+        }
+        for corner in 0..<4 {
+            let start = rotate(.init(x: 10, y: 12), corner)
+            let cornerStation = rotate(.init(x: 10, y: 11), corner)
+            let enemyStation = rotate(.init(x: 11, y: 10), corner)
+            let beyond = rotate(.init(x: 12, y: 10), corner)
+            let bomb = ArmyPiece(owner: 0, kind: .bomb, position: start)
+            let enemy = ArmyPiece(owner: 1, kind: .platoon, position: enemyStation)
+            #expect(board.destinations(for: bomb, pieces: [bomb]).contains(beyond))
+            #expect(board.destinations(for: bomb, pieces: [bomb, enemy]).contains(enemyStation))
+            #expect(!board.destinations(for: bomb, pieces: [bomb, enemy]).contains(beyond))
+            let blocker = ArmyPiece(owner: 2, kind: .platoon, position: cornerStation)
+            #expect(!board.destinations(for: bomb, pieces: [bomb, blocker, enemy]).contains(enemyStation))
+            let reverse = ArmyPiece(owner: 1, kind: .bomb, position: beyond)
+            #expect(board.destinations(for: reverse, pieces: [reverse]).contains(start))
+        }
+    }
+
+    @Test func militaryScreenshotBombCanAttackThroughTheCorner() {
+        let game = MilitaryGame(defaults: storage())
+        let bomb = ArmyPiece(owner: 0, kind: .bomb, position: .init(x: 10, y: 12))
+        let enemy = ArmyPiece(owner: 1, kind: .platoon, position: .init(x: 11, y: 10))
+        // The screenshot's frontline corner is empty; clear the preset piece
+        // there so this fixture reproduces that open railway path.
+        game.state.pieces.removeAll { $0.position == bomb.position || $0.position == enemy.position || $0.position == .init(x: 10, y: 11) }
+        game.state.pieces += [bomb, enemy]; game.state.phase = .playing
+        game.tap(bomb.position)
+        #expect(game.destinations.contains(enemy.position))
+        game.tap(enemy.position)
+        #expect(!game.state.pieces.contains { $0.id == bomb.id || $0.id == enemy.id })
+        #expect(game.state.ply == 1)
     }
 
     @Test func militaryCapturingFlagEliminatesArmyAndWins() {

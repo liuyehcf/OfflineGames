@@ -58,7 +58,7 @@ struct MilitaryState: Codable {
     var ply = 0
     var quietMoves = 0
     var winningTeam: Int?
-    var message = "点击两枚己方棋子交换位置，或使用随机布阵。"
+    var message = "点击两枚己方棋子交换位置，或从布局库选择经典方案。"
     var log: [String] = []
     var recentMoves: [ArmyMove] = []
 }
@@ -75,14 +75,7 @@ enum ArmyDeployment {
     }
 
     static func make(owner: Int) -> [ArmyPiece] {
-        var positions = MilitaryBoard.standard.stations.filter { $0.owner == owner && !$0.isCamp }.shuffled()
-        var result: [ArmyPiece] = []
-        let ordered = [ArmyKind.flag, .mine, .mine, .mine, .bomb, .bomb] + ArmyKind.armySet.filter { $0 != .flag && $0 != .mine && $0 != .bomb }.shuffled()
-        for kind in ordered {
-            let index = positions.firstIndex { allows(kind, at: $0, owner: owner) }!
-            result.append(.init(owner: owner, kind: kind, position: positions.remove(at: index).position))
-        }
-        return result
+        ClassicArmyLayouts.all[owner * 2].pieces(owner: owner)
     }
 }
 
@@ -91,16 +84,22 @@ final class MilitaryGame: ObservableObject {
     @Published var state: MilitaryState
     @Published var selected: UUID?
     @Published var paused = false
+    @Published var savedLayouts: [ArmyLayout]
+    @Published var layoutName: String
     private let defaults: UserDefaults
     let board = MilitaryBoard.standard
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, initialState: MilitaryState? = nil) {
         self.defaults = defaults
-        if let saved = LocalSave.read(MilitaryState.self, key: "military.v1", defaults: defaults), saved.eliminated.count == 4,
+        savedLayouts = (LocalSave.read([ArmyLayout].self, key: "military.layouts.v1", defaults: defaults) ?? []).filter(\.isValid)
+        layoutName = defaults.string(forKey: "military.layoutName") ?? ClassicArmyLayouts.all[0].name
+        if let initialState { state = initialState }
+        else if let saved = LocalSave.read(MilitaryState.self, key: "military.v1", defaults: defaults), saved.eliminated.count == 4,
            (0..<4).contains(saved.currentPlayer), Set(saved.pieces.map(\.position)).count == saved.pieces.count {
             state = saved
         } else {
             state = MilitaryState(); state.pieces = (0..<4).flatMap { ArmyDeployment.make(owner: $0) }
+            applyPreferredLayout()
         }
     }
 
@@ -113,12 +112,44 @@ final class MilitaryGame: ObservableObject {
     func save() { LocalSave.write(state, key: "military.v1", defaults: defaults) }
     func newGame() {
         state = MilitaryState(); state.pieces = (0..<4).flatMap { ArmyDeployment.make(owner: $0) }
+        applyPreferredLayout()
         selected = nil; paused = false; save()
     }
-    func shuffleDeployment() {
-        guard state.phase == .deployment else { return }
-        state.pieces.removeAll { $0.owner == 0 }; state.pieces += ArmyDeployment.make(owner: 0)
-        selected = nil; state.message = "布阵完成。可继续交换棋子，准备好后开始对局。"; save()
+
+    func applyLayout(_ layout: ArmyLayout) {
+        guard state.phase == .deployment, layout.isValid else { return }
+        state.pieces.removeAll { $0.owner == 0 }; state.pieces += layout.pieces(owner: 0)
+        layoutName = layout.name; selected = nil
+        defaults.set(layout.id, forKey: "military.preferredLayout")
+        defaults.set(layout.name, forKey: "military.layoutName")
+        state.message = "已使用「\(layout.name)」。可交换棋子调整，再保存自己的布局。"; save()
+    }
+
+    @discardableResult func saveLayout(named name: String) -> Bool {
+        guard state.phase == .deployment else { return false }
+        let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
+        guard !name.isEmpty else { return false }
+        let existing = savedLayouts.first { $0.name == name }
+        let layout = ArmyLayout.from(pieces: state.pieces, name: name, id: existing?.id ?? UUID().uuidString)
+        guard layout.isValid else { return false }
+        if let index = savedLayouts.firstIndex(where: { $0.id == layout.id }) { savedLayouts[index] = layout }
+        else { savedLayouts.append(layout) }
+        LocalSave.write(savedLayouts, key: "military.layouts.v1", defaults: defaults)
+        defaults.set(layout.id, forKey: "military.preferredLayout"); defaults.set(layout.name, forKey: "military.layoutName")
+        layoutName = name; state.message = "已保存「\(name)」，下次布阵可直接使用。"; save(); return true
+    }
+
+    func deleteLayout(_ layout: ArmyLayout) {
+        savedLayouts.removeAll { $0.id == layout.id }
+        LocalSave.write(savedLayouts, key: "military.layouts.v1", defaults: defaults)
+        if defaults.string(forKey: "military.preferredLayout") == layout.id { defaults.removeObject(forKey: "military.preferredLayout") }
+    }
+
+    private func applyPreferredLayout() {
+        let id = defaults.string(forKey: "military.preferredLayout")
+        let layout = (ClassicArmyLayouts.all + savedLayouts).first { $0.id == id } ?? ClassicArmyLayouts.all[0]
+        state.pieces.removeAll { $0.owner == 0 }; state.pieces += layout.pieces(owner: 0); layoutName = layout.name
+        state.message = "当前布局：\(layout.name)。点击己方两枚棋子交换，或打开布局库。"
     }
     func begin() {
         guard state.phase == .deployment else { return }
@@ -139,7 +170,7 @@ final class MilitaryGame: ObservableObject {
                 let sourceIndex = state.pieces.firstIndex { $0.id == source.id }!
                 let targetIndex = state.pieces.firstIndex { $0.id == target.id }!
                 state.pieces[sourceIndex].position = target.position; state.pieces[targetIndex].position = source.position
-                selected = nil; state.message = "已交换布阵位置。"; save(); ArcadeStyle.feedback()
+                selected = nil; layoutName = "自定义布阵"; state.message = "已交换布阵位置，可保存为自定义布局。"; save(); ArcadeStyle.feedback()
             } else { selected = target.id }
             return
         }
@@ -150,7 +181,11 @@ final class MilitaryGame: ObservableObject {
             if !target.kind.mobile { state.message = "\(target.kind.name)不能移动。" }
             else if board.lookup[target.position]?.isHeadquarters == true { state.message = "进入大本营的棋子不能再移动。" }
             else { state.message = "已选择\(target.kind.name)，点击高亮落点行棋。" }
-        } else { selected = nil }
+        } else if let source = selectedPiece {
+            if let target, target.owner % 2 == source.owner % 2 { state.message = "不能攻击队友的棋子。" }
+            else if target != nil && board.lookup[position]?.isCamp == true { state.message = "营地内的棋子受保护，不能攻击。" }
+            else { state.message = source.kind == .engineer ? "这个位置不可达，请选择高亮落点。" : "这个位置不可达；铁路岔口转弯需要工兵。" }
+        }
     }
 
     @discardableResult func perform(_ move: ArmyMove) -> Bool {

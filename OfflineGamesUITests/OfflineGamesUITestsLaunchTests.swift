@@ -8,6 +8,8 @@ final class OfflineGamesUITestsLaunchTests: XCTestCase {
         XCTAssertTrue(app.buttons["game.sudoku"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["game.military"].exists)
         XCTAssertTrue(app.buttons["game.tetris"].exists)
+        XCTAssertTrue(app.buttons["game.doudizhu"].exists)
+        XCTAssertTrue(app.buttons["game.spider"].exists)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Arcade"; screenshot.lifetime = .keepAlways; add(screenshot)
     }
