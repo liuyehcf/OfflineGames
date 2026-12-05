@@ -1,43 +1,70 @@
-//
-//  OfflineGamesUITests.swift
-//  OfflineGamesUITests
-//
-//  Created by hechenfeng on 12/5/26.
-//
-
 import XCTest
 
 final class OfflineGamesUITests: XCTestCase {
+    override func setUpWithError() throws { continueAfterFailure = false }
 
-    override func setUpWithError() throws {
-        // Put setup code here. This method is called before the invocation of each test method in the class.
-
-        // In UI tests it is usually best to stop immediately when a failure occurs.
-        continueAfterFailure = false
-
-        // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
-    }
-
-    override func tearDownWithError() throws {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
+    @MainActor
+    func testSudokuInputPersistsAcrossRelaunch() throws {
+        let app = launchApp()
+        XCTAssertTrue(app.buttons["game.sudoku"].waitForExistence(timeout: 10))
+        app.buttons["game.sudoku"].tap()
+        let empty = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "sudoku.cell.", "空格")).firstMatch
+        XCTAssertTrue(empty.waitForExistence(timeout: 5))
+        let identifier = empty.identifier
+        empty.tap(); app.buttons["sudoku.number.5"].tap()
+        XCTAssertTrue(app.buttons[identifier].label.contains("5"))
+        attach(app, name: "Sudoku")
+        app.terminate(); app.launch(); app.buttons["game.sudoku"].tap()
+        XCTAssertTrue(app.buttons[identifier].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons[identifier].label.contains("5"))
     }
 
     @MainActor
-    func testExample() throws {
-        // UI tests must launch the application that they test.
+    func testTetrisDropAndAutomaticPause() throws {
+        let app = launchApp()
+        app.buttons["game.tetris"].tap()
+        XCTAssertTrue(app.buttons["tetris.start"].waitForExistence(timeout: 5))
+        app.buttons["tetris.start"].tap()
+        XCTAssertTrue(app.buttons["tetris.drop"].isEnabled)
+        let board = app.descendants(matching: .any)["tetris.board"]
+        let originalRow = try XCTUnwrap(board.value as? String)
+        let falls = expectation(for: NSPredicate(format: "value != %@", originalRow), evaluatedWith: board)
+        wait(for: [falls], timeout: 5)
+        app.buttons["tetris.drop"].tap()
+        attach(app, name: "Tetris")
+        app.buttons["暂停"].tap()
+        XCTAssertTrue(app.buttons["tetris.start"].exists)
+        XCTAssertFalse(app.buttons["tetris.drop"].isEnabled)
+        app.terminate(); app.launch(); app.buttons["game.tetris"].tap()
+        XCTAssertTrue(app.buttons["tetris.start"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["tetris.drop"].isEnabled)
+    }
+
+    @MainActor
+    func testMilitaryDeploymentMoveAndAITurns() throws {
+        let app = launchApp()
+        app.buttons["game.military"].tap()
+        XCTAssertTrue(app.buttons["military.start"].waitForExistence(timeout: 5))
+        app.buttons["military.start"].tap()
+        app.buttons["military.cell.6.11"].tap()
+        let destination = app.buttons.matching(NSPredicate(format: "value == %@", "可移动到此处")).firstMatch
+        XCTAssertTrue(destination.waitForExistence(timeout: 5))
+        destination.tap()
+        XCTAssertTrue(app.staticTexts["第 5 手"].waitForExistence(timeout: 15))
+        attach(app, name: "Military")
+        app.buttons["military.zoom"].tap()
+        attach(app, name: "Military Zoom")
+    }
+
+    @MainActor private func attach(_ app: XCUIApplication, name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+    }
+
+    @MainActor private func launchApp() -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchEnvironment["OFFLINE_GAMES_UI_TEST_STORAGE"] = "OfflineGamesUITests.\(UUID().uuidString)"
         app.launch()
-
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
-    }
-
-    @MainActor
-    func testLaunchPerformance() throws {
-        if #available(macOS 10.15, iOS 13.0, tvOS 13.0, watchOS 7.0, *) {
-            // This measures how long it takes to launch your application.
-            measure(metrics: [XCTApplicationLaunchMetric()]) {
-                XCUIApplication().launch()
-            }
-        }
+        return app
     }
 }

@@ -1,33 +1,14 @@
-//
-//  OfflineGamesUITestsLaunchTests.swift
-//  OfflineGamesUITests
-//
-//  Created by hechenfeng on 12/5/26.
-//
-
 import XCTest
 
 final class OfflineGamesUITestsLaunchTests: XCTestCase {
-
-    override class var runsForEachTargetApplicationUIConfiguration: Bool {
-        true
-    }
-
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-    }
-
-    @MainActor
-    func testLaunch() throws {
+    @MainActor func testLaunch() throws {
         let app = XCUIApplication()
+        app.launchEnvironment["OFFLINE_GAMES_UI_TEST_STORAGE"] = "OfflineGamesUITests.\(UUID().uuidString)"
         app.launch()
-
-        // Insert steps here to perform after app launch but before taking a screenshot,
-        // such as logging into a test account or navigating somewhere in the app
-
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "Launch Screen"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        XCTAssertTrue(app.buttons["game.sudoku"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["game.military"].exists)
+        XCTAssertTrue(app.buttons["game.tetris"].exists)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Arcade"; screenshot.lifetime = .keepAlways; add(screenshot)
     }
 }

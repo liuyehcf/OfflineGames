@@ -1,0 +1,136 @@
+import SwiftUI
+
+struct ArcadeView: View {
+    @StateObject private var sudoku: SudokuGame
+    @StateObject private var tetris: TetrisGame
+    @StateObject private var military: MilitaryGame
+    @AppStorage("haptics") private var haptics = true
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        var defaults = UserDefaults.standard
+        #if DEBUG
+        if let suite = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_STORAGE"],
+           let testDefaults = UserDefaults(suiteName: suite) { defaults = testDefaults }
+        #endif
+        _sudoku = StateObject(wrappedValue: SudokuGame(defaults: defaults))
+        _tetris = StateObject(wrappedValue: TetrisGame(defaults: defaults))
+        _military = StateObject(wrappedValue: MilitaryGame(defaults: defaults))
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    HStack {
+                        Label("飞行模式，快乐在线", systemImage: "airplane")
+                            .font(.caption.weight(.semibold)).foregroundStyle(ArcadeStyle.green)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(ArcadeStyle.green.opacity(0.09), in: Capsule())
+                        Spacer()
+                        Button { haptics.toggle() } label: {
+                            Image(systemName: haptics ? "iphone.radiowaves.left.and.right" : "iphone.slash")
+                                .font(.title3).foregroundStyle(ArcadeStyle.ink)
+                                .frame(width: 44, height: 44).background(.white, in: Circle())
+                        }
+                        .accessibilityLabel(haptics ? "关闭震动" : "开启震动")
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("口袋游乐场").font(.system(size: 36, weight: .heavy, design: .rounded))
+                        Text("把无聊留在地面。")
+                            .font(.title3).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 16) {
+                        Label("完全离线", systemImage: "wifi.slash")
+                        Label("自动存档", systemImage: "checkmark.circle")
+                        Label("随时开玩", systemImage: "play.fill")
+                    }.font(.caption).foregroundStyle(.secondary).padding(.vertical, 4)
+
+                    NavigationLink { SudokuView(game: sudoku) } label: {
+                        gameCard(title: "数独", subtitle: "一格一格，找回专注", tag: "逻辑 · 3 种难度", color: ArcadeStyle.purple,
+                                 status: sudoku.hasProgress ? "继续上次挑战" : "开始挑战", illustration: .sudoku)
+                    }.accessibilityIdentifier("game.sudoku")
+                    NavigationLink { MilitaryView(game: military) } label: {
+                        gameCard(title: "四国军棋", subtitle: "与 AI 并肩，运筹帷幄", tag: "策略 · 双人组队", color: ArcadeStyle.green,
+                                 status: military.state.phase == .playing ? "继续对局" : "进入战场", illustration: .military)
+                    }.accessibilityIdentifier("game.military")
+                    NavigationLink { TetrisView(game: tetris) } label: {
+                        gameCard(title: "俄罗斯方块", subtitle: "旋转、落下、再来一局", tag: "街机 · 无限挑战", color: ArcadeStyle.orange,
+                                 status: "最高分 \(tetris.highScore)", illustration: .tetris)
+                    }.accessibilityIdentifier("game.tetris")
+
+                    HStack {
+                        Image(systemName: "cloud.sun")
+                        Text("没有网络，也有好时光。")
+                    }.font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 8)
+                }.padding(22).frame(maxWidth: 650).frame(maxWidth: .infinity)
+            }
+            .background(ArcadeStyle.background.ignoresSafeArea())
+            .foregroundStyle(ArcadeStyle.ink)
+            .navigationTitle("大厅")
+            .toolbar(.hidden, for: .navigationBar)
+        }
+        .tint(ArcadeStyle.purple)
+        .preferredColorScheme(.light)
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { sudoku.save(); tetris.pause(); military.save() }
+        }
+    }
+
+    private func gameCard(title: String, subtitle: String, tag: String, color: Color, status: String, illustration: CardArt.Kind) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(tag).font(.caption.weight(.medium)).foregroundStyle(color)
+                Text(title).font(.system(size: 25, weight: .bold, design: .rounded)).foregroundStyle(ArcadeStyle.ink)
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text(status).font(.caption.weight(.semibold))
+                    Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
+                }.foregroundStyle(color).padding(.top, 6)
+            }
+            Spacer(minLength: 0)
+            CardArt(kind: illustration, color: color).frame(width: 92, height: 108)
+        }
+        .padding(22).frame(maxWidth: .infinity, minHeight: 176, alignment: .leading)
+        .background(.white, in: RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(color.opacity(0.1), lineWidth: 1))
+    }
+}
+
+struct CardArt: View {
+    enum Kind { case sudoku, military, tetris }
+    let kind: Kind
+    let color: Color
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 20).fill(color.opacity(0.07)).rotationEffect(.degrees(8))
+            switch kind {
+            case .sudoku:
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
+                    ForEach(0..<9) { i in
+                        Text(["1", "", "3", "", "5", "", "7", "", "9"][i])
+                            .font(.system(size: 18, weight: .bold, design: .rounded))
+                            .frame(height: 25).frame(maxWidth: .infinity)
+                            .background(color.opacity(i % 2 == 0 ? 0.15 : 0.05), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                }.padding(10)
+            case .military:
+                VStack(spacing: 6) {
+                    Image(systemName: "flag.checkered.2.crossed").font(.system(size: 32))
+                    HStack(spacing: 4) {
+                        Text("司"); Text("工"); Text("旗")
+                    }.font(.system(size: 15, weight: .bold)).padding(8).background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                }
+            case .tetris:
+                let cells = [2, 6, 7, 10, 14, 15, 17, 18, 19]
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 4), spacing: 3) {
+                    ForEach(0..<20) { i in
+                        RoundedRectangle(cornerRadius: 3).fill(cells.contains(i) ? color : color.opacity(0.04)).frame(height: 15)
+                    }
+                }.padding(12)
+            }
+        }.foregroundStyle(color).rotationEffect(.degrees(-6))
+        .accessibilityHidden(true)
+    }
+}
