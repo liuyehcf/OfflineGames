@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 struct KlondikeView: View {
     @ObservedObject var game: KlondikeGame

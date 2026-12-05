@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 struct SpiderView: View {
     @ObservedObject var game: SpiderGame

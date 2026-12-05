@@ -27,6 +27,17 @@ struct OfflineGamesTests {
         #expect(SudokuGenerator.solutionCount([1, 2]) == 0)
     }
 
+    @Test func sudokuPeersAreCompleteAndSymmetricAcrossTheBoard() {
+        let corner: Set<Int> = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 18, 19, 20, 27, 36, 45, 54, 63, 72]
+        #expect(SudokuGenerator.peers(of: 0) == corner)
+        for index in 0..<81 {
+            let peers = SudokuGenerator.peers(of: index)
+            #expect(peers.count == 20)
+            #expect(!peers.contains(index))
+            for peer in peers { #expect(SudokuGenerator.peers(of: peer).contains(index)) }
+        }
+    }
+
     @Test func sudokuNotesUndoHintsAndSave() throws {
         let defaults = storage(), game = SudokuGame(defaults: defaults)
         let empty = try #require(game.state.givens.firstIndex(of: 0))

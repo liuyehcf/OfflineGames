@@ -30,7 +30,7 @@
 
 ## 运行
 
-用 Xcode 16.2 或更新版本打开 `OfflineGames.xcodeproj`，选择 `OfflineGames` scheme 和 iOS 模拟器，点击 Run。真机运行时在 Signing & Capabilities 中选择自己的 Apple Development Team。
+已在 Xcode 27.2（iOS 27.2 SDK）验证构建与测试；项目使用 Swift 5 语言模式，最低支持 iOS 17。用 Xcode 16.2 或更新版本打开 `OfflineGames.xcodeproj`，选择 `OfflineGames` scheme 和 iOS 模拟器，点击 Run。真机运行时在 Signing & Capabilities 中选择自己的 Apple Development Team。
 
 手机以竖屏游玩；iPad 支持旋转。军棋棋盘可放大后双向滚动。退出游戏、进入后台后保存进度；俄罗斯方块、军棋和斗地主会暂停。
 
@@ -40,13 +40,15 @@
 
 ## 验证
 
+下方示例使用新 Mac 上已安装的 iPhone 17 / iOS 27.2 模拟器。可通过 `xcrun simctl list devices available` 查看其他可用设备，按实际设备替换 `-destination`。
+
 `OfflineGamesTests` 覆盖题目唯一性、笔记和存档、方块碰撞和消行、军棋布阵、铁路、战斗、胜负和 AI 合法走法。`CardGamesTests` 还覆盖全部经典布局、布局保存、斗地主牌型及完整对局、蜘蛛纸牌的三种花色、移动、收牌和撤销。测试使用独立的 UserDefaults 存储，不影响游戏进度。
 
 `OfflineGamesUITests` 覆盖大厅入口、数独输入后重启恢复、方块落下与暂停、军棋真实点击吃子及自定义布局保存恢复、斗地主叫分、出牌、首末张点击、抬牌、滑动选择、静音保存与牌型效果、蜘蛛纸牌发牌、撤销、点击和拖动整组牌。
 
 ```sh
 xcodebuild -project OfflineGames.xcodeproj -scheme OfflineGames \
-  -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.2' \
   CODE_SIGNING_ALLOWED=NO test
 ```
 

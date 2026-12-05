@@ -28,10 +28,17 @@ enum SudokuGenerator {
     }
 
     static func peers(of index: Int) -> Set<Int> {
-        let row = index / 9, col = index % 9
-        return Set((0..<81).filter {
-            $0 != index && ($0 / 9 == row || $0 % 9 == col || ($0 / 27 == row / 3 && $0 % 9 / 3 == col / 3))
-        })
+        let row = index / 9, column = index % 9
+        let boxRow = row / 3, boxColumn = column / 3
+        var result = Set<Int>()
+        for candidate in 0..<81 where candidate != index {
+            let candidateRow = candidate / 9, candidateColumn = candidate % 9
+            let sameRow = candidateRow == row
+            let sameColumn = candidateColumn == column
+            let sameBox = candidateRow / 3 == boxRow && candidateColumn / 3 == boxColumn
+            if sameRow || sameColumn || sameBox { result.insert(candidate) }
+        }
+        return result
     }
 
     static func solutionCount(_ values: [Int], limit: Int = 2) -> Int {
