@@ -6,6 +6,7 @@ struct ArcadeView: View {
     @StateObject private var military: MilitaryGame
     @StateObject private var doudizhu: DoudizhuGame
     @StateObject private var spider: SpiderGame
+    @StateObject private var klondike: KlondikeGame
     @AppStorage("haptics") private var haptics = true
     @Environment(\.scenePhase) private var scenePhase
 
@@ -14,6 +15,7 @@ struct ArcadeView: View {
         var militaryFixture: MilitaryState?
         var spiderFixture: SpiderState?
         var doudizhuFixture: DoudizhuState?
+        var klondikeFixture: KlondikeState?
         #if DEBUG
         if let suite = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_STORAGE"],
            let testDefaults = UserDefaults(suiteName: suite) {
@@ -27,6 +29,9 @@ struct ArcadeView: View {
             if let fixture = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_DOUDIZHU_STATE"] {
                 doudizhuFixture = try? JSONDecoder().decode(DoudizhuState.self, from: Data(fixture.utf8))
             }
+            if let fixture = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_KLONDIKE_STATE"] {
+                klondikeFixture = try? JSONDecoder().decode(KlondikeState.self, from: Data(fixture.utf8))
+            }
         }
         #endif
         _sudoku = StateObject(wrappedValue: SudokuGame(defaults: defaults))
@@ -34,6 +39,7 @@ struct ArcadeView: View {
         _military = StateObject(wrappedValue: MilitaryGame(defaults: defaults, initialState: militaryFixture))
         _doudizhu = StateObject(wrappedValue: DoudizhuGame(defaults: defaults, initialState: doudizhuFixture))
         _spider = StateObject(wrappedValue: SpiderGame(defaults: defaults, initialState: spiderFixture))
+        _klondike = StateObject(wrappedValue: KlondikeGame(defaults: defaults, initialState: klondikeFixture))
     }
 
     var body: some View {
@@ -84,6 +90,10 @@ struct ArcadeView: View {
                         gameCard(title: "蜘蛛纸牌", subtitle: "熟悉的纸牌，安静的乐趣", tag: "经典 · 三种花色难度", color: ArcadeStyle.green,
                                  status: "\(spider.state.mode.name) · \(spider.state.completed.count) / 8 组", illustration: .spider)
                     }.accessibilityIdentifier("game.spider")
+                    NavigationLink { KlondikeView(game: klondike) } label: {
+                        gameCard(title: "纸牌", subtitle: "那片熟悉的绿色桌面", tag: "Windows XP · 经典接龙", color: ArcadeStyle.green,
+                                 status: "得分 \(klondike.state.score)", illustration: .solitaire)
+                    }.accessibilityIdentifier("game.klondike")
 
                     HStack {
                         Image(systemName: "cloud.sun")
@@ -99,7 +109,7 @@ struct ArcadeView: View {
         .tint(ArcadeStyle.purple)
         .preferredColorScheme(.light)
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { sudoku.save(); tetris.pause(); military.save(); doudizhu.paused = true; doudizhu.save(); spider.save() }
+            if phase != .active { sudoku.save(); tetris.pause(); military.save(); doudizhu.paused = true; doudizhu.save(); spider.save(); klondike.save() }
         }
     }
 
@@ -124,7 +134,7 @@ struct ArcadeView: View {
 }
 
 struct CardArt: View {
-    enum Kind { case sudoku, military, tetris, poker, spider }
+    enum Kind { case sudoku, military, tetris, poker, spider, solitaire }
     let kind: Kind
     let color: Color
 
@@ -159,6 +169,11 @@ struct CardArt: View {
                 ZStack {
                     CardFace(card: .init(id: 0, rank: kind == .poker ? 17 : 13, suit: 1)).frame(width: 46, height: 65).rotationEffect(.degrees(-14)).offset(x: -12, y: -5)
                     CardFace(card: .init(id: 1, rank: kind == .poker ? 14 : 12, suit: 0)).frame(width: 46, height: 65).rotationEffect(.degrees(10)).offset(x: 13, y: 8)
+                }
+            case .solitaire:
+                ZStack {
+                    XPCardView(card: .init(id: 0, rank: 13, suit: 1), faceUp: false).frame(width: 42, height: 61).rotationEffect(.degrees(-13)).offset(x: -12, y: -6)
+                    XPCardView(card: .init(id: 1, rank: 1, suit: 0)).frame(width: 42, height: 61).rotationEffect(.degrees(10)).offset(x: 13, y: 8)
                 }
             }
         }.foregroundStyle(color).rotationEffect(.degrees(-6))

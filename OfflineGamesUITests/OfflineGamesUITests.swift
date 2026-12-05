@@ -203,6 +203,69 @@ final class OfflineGamesUITests: XCTestCase {
         XCTAssertTrue(source.label.contains("第 2 列")); XCTAssertTrue(tail.label.contains("第 2 列"))
     }
 
+    @MainActor
+    func testKlondikeDrawThreeUndoAndRestore() throws {
+        let app = launchApp(); openGame(app, identifier: "game.klondike")
+        let stock = app.buttons["klondike.stock"]
+        XCTAssertTrue(stock.waitForExistence(timeout: 5)); XCTAssertEqual(stock.value as? String, "剩余 24 张")
+        stock.tap(); XCTAssertEqual(stock.value as? String, "剩余 21 张")
+        attach(app, name: "XP Solitaire")
+        app.buttons["klondike.menu"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); app.buttons["撤销"].tap()
+        XCTAssertEqual(stock.value as? String, "剩余 24 张")
+        stock.tap(); app.terminate(); app.launch(); openGame(app, identifier: "game.klondike")
+        XCTAssertEqual(app.buttons["klondike.stock"].value as? String, "剩余 21 张")
+    }
+
+    @MainActor
+    func testKlondikeClickDragAndDoubleClickFoundation() throws {
+        let app = launchApp(klondikeFixture: try klondikeFixture()); openGame(app, identifier: "game.klondike")
+        let queen = app.buttons["klondike.card.24"], jack = app.buttons["klondike.card.36"], king = app.buttons["klondike.card.12"]
+        XCTAssertTrue(queen.waitForExistence(timeout: 5))
+        queen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+        let selected = expectation(for: NSPredicate(format: "value == %@", "已选择"), evaluatedWith: queen)
+        wait(for: [selected], timeout: 3)
+        king.tap()
+        let moved = expectation(for: NSPredicate(format: "label CONTAINS %@", "第 2 列"), evaluatedWith: queen)
+        wait(for: [moved], timeout: 3)
+        XCTAssertTrue(queen.label.contains("第 2 列")); XCTAssertTrue(jack.label.contains("第 2 列"))
+        app.buttons["klondike.menu"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); app.buttons["撤销"].tap()
+        let restored = expectation(for: NSPredicate(format: "label CONTAINS %@", "第 1 列"), evaluatedWith: queen)
+        wait(for: [restored], timeout: 3)
+        XCTAssertTrue(queen.label.contains("第 1 列"))
+        queen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).press(forDuration: 1, thenDragTo: king.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        let dragged = expectation(for: NSPredicate(format: "label CONTAINS %@", "第 2 列"), evaluatedWith: queen)
+        wait(for: [dragged], timeout: 3)
+        XCTAssertTrue(queen.label.contains("第 2 列")); XCTAssertTrue(jack.label.contains("第 2 列"))
+        let ace = app.buttons["klondike.card.0"]; ace.doubleTap()
+        let collected = expectation(for: NSPredicate(format: "label CONTAINS %@", "收牌区 1"), evaluatedWith: ace)
+        wait(for: [collected], timeout: 3)
+        XCTAssertTrue(ace.label.contains("收牌区 1"))
+        app.terminate(); app.launchEnvironment.removeValue(forKey: "OFFLINE_GAMES_UI_TEST_KLONDIKE_STATE"); app.launch(); openGame(app, identifier: "game.klondike")
+        XCTAssertTrue(app.buttons["klondike.card.0"].label.contains("收牌区 1"))
+    }
+
+    @MainActor
+    func testKlondikeAutomaticFinishShowsVictory() throws {
+        let app = launchApp(klondikeFixture: try klondikeFixture(nearWin: true)); openGame(app, identifier: "game.klondike")
+        app.buttons["klondike.menu"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); app.buttons["自动完成"].tap()
+        XCTAssertTrue(app.staticTexts["恭喜，你赢了！"].waitForExistence(timeout: 12))
+        attach(app, name: "XP Solitaire Victory")
+    }
+
+    private func klondikeFixture(nearWin: Bool = false) throws -> String {
+        func card(_ id: Int) -> [String: Int] { ["id": id, "rank": id % 13 + 1, "suit": id / 13] }
+        let tableau = nearWin ? [[12], [25], [38], [51], [], [], []] : [[24, 36], [12], [], [], [], [], []]
+        let waste = nearWin ? [] : [0]
+        let foundations = nearWin ? (0..<4).map { Array(($0 * 13)..<($0 * 13 + 12)) } : Array(repeating: [], count: 4)
+        let used = Set(tableau.flatMap { $0 } + waste + foundations.flatMap { $0 })
+        let stock = (0..<52).filter { !used.contains($0) }
+        let state: [String: Any] = ["draw": 1, "stock": stock.map(card), "waste": waste.map(card), "tableau": tableau.map { $0.map(card) },
+            "foundations": foundations.map { $0.map(card) }, "faceUp": Array(used), "autoFlip": false, "back": "blue",
+            "score": nearWin ? 480 : 0, "moves": 0, "recycles": 0, "elapsed": nearWin ? 45 : 0, "started": false,
+            "winBonus": 0, "history": [], "message": "红黑交替，按 K 到 A 接牌。"]
+        return String(decoding: try JSONSerialization.data(withJSONObject: state), as: UTF8.self)
+    }
+
     @MainActor private func openGame(_ app: XCUIApplication, identifier: String) {
         for _ in 0..<4 { if app.buttons[identifier].isHittable { break }; app.swipeUp() }
         app.buttons[identifier].tap()
@@ -226,12 +289,13 @@ final class OfflineGamesUITests: XCTestCase {
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 
-    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil, doudizhuFixture: String? = nil, effectPreview: Bool = false) -> XCUIApplication {
+    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil, doudizhuFixture: String? = nil, effectPreview: Bool = false, klondikeFixture: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_STORAGE"] = "OfflineGamesUITests.\(UUID().uuidString)"
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_MILITARY_STATE"] = militaryFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_SPIDER_STATE"] = spiderFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_DOUDIZHU_STATE"] = doudizhuFixture
+        app.launchEnvironment["OFFLINE_GAMES_UI_TEST_KLONDIKE_STATE"] = klondikeFixture
         if effectPreview { app.launchEnvironment["OFFLINE_GAMES_UI_TEST_EFFECT_PREVIEW"] = "1" }
         app.launch()
         return app

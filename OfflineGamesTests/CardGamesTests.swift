@@ -134,6 +134,21 @@ struct CardGamesTests {
         }
     }
 
+    @Test func letterCardsUseSpokenPokerNamesInsteadOfUppercaseLetters() throws {
+        let url = try #require(Bundle.main.url(forResource: "ddz_voice_manifest", withExtension: "json"))
+        let phrases = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
+        for (rank, name) in [(11, "勾"), (12, "圈"), (13, "凯"), (14, "尖")] {
+            #expect(phrases["single_\(rank)"] == name)
+            #expect(phrases["pair_\(rank)"] == "对\(name)")
+            #expect(phrases["triple_\(rank)"] == "三个\(name)")
+        }
+        #expect(phrases.count == 52)
+        for text in phrases.values {
+            #expect(!text.contains("大写") && !text.contains("小写"))
+            #expect(text.range(of: "[A-Za-z]", options: .regularExpression) == nil)
+        }
+    }
+
     @Test(arguments: SpiderMode.allCases)
     func spiderDeals104CardsWithCorrectSuitCounts(_ mode: SpiderMode) {
         let state = SpiderGame.deal(mode)
