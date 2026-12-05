@@ -105,30 +105,38 @@ struct MilitaryBoard {
     }
 
     func destinations(for piece: ArmyPiece, pieces: [ArmyPiece]) -> Set<ArmyPosition> {
-        guard piece.kind.mobile, lookup[piece.position]?.isHeadquarters != true else { return [] }
+        Set(routes(for: piece, pieces: pieces).keys)
+    }
+
+    func routes(for piece: ArmyPiece, pieces: [ArmyPiece]) -> [ArmyPosition: [ArmyPosition]] {
+        guard piece.kind.mobile, lookup[piece.position]?.isHeadquarters != true else { return [:] }
         let occupied = Dictionary(uniqueKeysWithValues: pieces.map { ($0.position, $0) })
         func mayLand(_ point: ArmyPosition) -> Bool {
             guard let target = occupied[point] else { return true }
             return target.owner % 2 != piece.owner % 2 && lookup[point]?.isCamp != true
         }
-        var result = Set((roads[piece.position] ?? []).filter(mayLand))
+        var result = Dictionary(uniqueKeysWithValues: (roads[piece.position] ?? []).filter(mayLand).map { ($0, [piece.position, $0]) })
         if piece.kind == .engineer {
             var visited: Set<ArmyPosition> = [piece.position], queue = [piece.position], cursor = 0
+            var paths: [ArmyPosition: [ArmyPosition]] = [piece.position: [piece.position]]
             while cursor < queue.count {
                 let point = queue[cursor]; cursor += 1
                 for next in rails[point] ?? [] where !visited.contains(next) {
                     visited.insert(next)
-                    if mayLand(next) { result.insert(next) }
-                    if occupied[next] == nil { queue.append(next) }
+                    let route = paths[point]! + [next]
+                    if mayLand(next), result[next] == nil { result[next] = route }
+                    if occupied[next] == nil { paths[next] = route; queue.append(next) }
                 }
             }
         } else {
             var queue: [RailStep] = []
+            var paths: [RailStep: [ArmyPosition]] = [:]
             for next in rails[piece.position] ?? [] {
-                if mayLand(next) { result.insert(next) }
+                if mayLand(next), result[next] == nil { result[next] = [piece.position, next] }
                 if occupied[next] == nil {
                     let direction = curves[piece.position]?[next]?.outgoing ?? Self.direction(from: piece.position, to: next)
-                    queue.append(.init(position: next, direction: direction))
+                    let step = RailStep(position: next, direction: direction)
+                    paths[step] = [piece.position, next]; queue.append(step)
                 }
             }
             var visited = Set(queue), cursor = 0
@@ -144,12 +152,13 @@ struct MilitaryBoard {
                     }
                     let candidate = RailStep(position: next, direction: outgoing)
                     guard visited.insert(candidate).inserted else { continue }
-                    if mayLand(next) { result.insert(next) }
-                    if occupied[next] == nil { queue.append(candidate) }
+                    let route = paths[step]! + [next]
+                    if mayLand(next), result[next] == nil { result[next] = route }
+                    if occupied[next] == nil { paths[candidate] = route; queue.append(candidate) }
                 }
             }
         }
-        result.remove(piece.position)
+        result.removeValue(forKey: piece.position)
         return result
     }
 

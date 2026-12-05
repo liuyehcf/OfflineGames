@@ -61,6 +61,7 @@ struct MilitaryState: Codable {
     var message = "点击两枚己方棋子交换位置，或从布局库选择经典方案。"
     var log: [String] = []
     var recentMoves: [ArmyMove] = []
+    var lastTurn: ArmyTurnRecord?
 }
 
 enum ArmyDeployment {
@@ -86,11 +87,19 @@ final class MilitaryGame: ObservableObject {
     @Published var paused = false
     @Published var savedLayouts: [ArmyLayout]
     @Published var layoutName: String
+    @Published var moveDuration: Double
+    @Published private(set) var presentation: ArmyTurnPresentation?
+    @Published private(set) var hasArrived = false
+    var presentationEnabled = false
+    static let resultDisplayDuration = 0.8
+    var isPresenting: Bool { presentation != nil }
     private let defaults: UserDefaults
     let board = MilitaryBoard.standard
 
     init(defaults: UserDefaults = .standard, initialState: MilitaryState? = nil) {
         self.defaults = defaults
+        let duration = defaults.object(forKey: "military.moveDuration") as? Double ?? 0.5
+        moveDuration = min(2, max(0.1, duration))
         savedLayouts = (LocalSave.read([ArmyLayout].self, key: "military.layouts.v1", defaults: defaults) ?? []).filter(\.isValid)
         layoutName = defaults.string(forKey: "military.layoutName") ?? ClassicArmyLayouts.all[0].name
         if let initialState { state = initialState }
@@ -105,12 +114,24 @@ final class MilitaryGame: ObservableObject {
 
     var selectedPiece: ArmyPiece? { state.pieces.first { $0.id == selected } }
     var destinations: Set<ArmyPosition> {
-        guard state.phase == .playing, state.currentPlayer == 0, let piece = selectedPiece else { return [] }
+        guard !isPresenting, state.phase == .playing, state.currentPlayer == 0, let piece = selectedPiece else { return [] }
         return board.destinations(for: piece, pieces: state.pieces)
     }
 
     func save() { LocalSave.write(state, key: "military.v1", defaults: defaults) }
+    func setMoveDuration(_ seconds: Double) {
+        guard seconds.isFinite else { return }
+        moveDuration = min(2, max(0.1, seconds))
+        defaults.set(moveDuration, forKey: "military.moveDuration")
+    }
+    func finishPresentation(_ id: UUID? = nil) {
+        if id == nil || presentation?.id == id { presentation = nil; hasArrived = false }
+    }
+    func arrivePresentation(_ id: UUID) {
+        if presentation?.id == id { hasArrived = true }
+    }
     func newGame() {
+        finishPresentation()
         state = MilitaryState(); state.pieces = (0..<4).flatMap { ArmyDeployment.make(owner: $0) }
         applyPreferredLayout()
         selected = nil; paused = false; save()
@@ -158,7 +179,7 @@ final class MilitaryGame: ObservableObject {
     }
 
     func tap(_ position: ArmyPosition) {
-        guard !paused, state.phase != .finished else { return }
+        guard !paused, !isPresenting, state.phase != .finished else { return }
         let target = state.pieces.first { $0.position == position }
         if state.phase == .deployment {
             guard let target, target.owner == 0 else { return }
@@ -189,18 +210,21 @@ final class MilitaryGame: ObservableObject {
     }
 
     @discardableResult func perform(_ move: ArmyMove) -> Bool {
-        guard state.phase == .playing, let attacker = state.pieces.first(where: { $0.id == move.pieceID }),
+        guard !isPresenting, state.phase == .playing, let attacker = state.pieces.first(where: { $0.id == move.pieceID }),
               attacker.owner == state.currentPlayer, attacker.position == move.from,
-              board.destinations(for: attacker, pieces: state.pieces).contains(move.to) else { return false }
+              let route = board.routes(for: attacker, pieces: state.pieces)[move.to] else { return false }
+        let before = state.pieces
+        var turn = ArmyTurnRecord(number: state.ply + 1, move: move, actor: attacker.owner, defender: nil, outcome: .moved, route: route)
         var removed: [ArmyPiece] = []
         var event: String
         if let defender = state.pieces.first(where: { $0.position == move.to }) {
+            turn.defender = defender.owner
             state.quietMoves = 0
             let outcome = ArmyCombat.resolve(attacker.kind, defender.kind)
             switch outcome {
-            case .attackerWins: removed = [defender]; event = "\(Self.playerNames[attacker.owner])进攻成功。"
-            case .defenderWins: removed = [attacker]; event = "\(Self.playerNames[attacker.owner])进攻失利。"
-            case .bothDie: removed = [attacker, defender]; event = "\(Self.playerNames[attacker.owner])与\(Self.playerNames[defender.owner])双方同归于尽。"
+            case .attackerWins: turn.outcome = .attackerWins; removed = [defender]; event = "\(Self.playerNames[attacker.owner])吃掉\(Self.playerNames[defender.owner])的棋子。"
+            case .defenderWins: turn.outcome = .defenderWins; removed = [attacker]; event = "\(Self.playerNames[attacker.owner])进攻失利，进攻棋子阵亡；\(Self.playerNames[defender.owner])的棋子留下。"
+            case .bothDie: turn.outcome = .bothDie; removed = [attacker, defender]; event = "\(Self.playerNames[attacker.owner])与\(Self.playerNames[defender.owner])双方同归于尽。"
             }
             state.pieces.removeAll { piece in removed.contains { $0.id == piece.id } }
             if outcome == .attackerWins, let index = state.pieces.firstIndex(where: { $0.id == attacker.id }) { state.pieces[index].position = move.to }
@@ -209,6 +233,7 @@ final class MilitaryGame: ObservableObject {
                 event += " \(Self.playerNames[piece.owner])司令阵亡，军旗亮出。"
             }
             if defender.kind == .flag {
+                turn.capturedFlag = true
                 eliminate(defender.owner); event = "\(Self.playerNames[attacker.owner])夺取军旗！\(Self.playerNames[defender.owner])出局。"
             }
         } else {
@@ -217,13 +242,16 @@ final class MilitaryGame: ObservableObject {
             event = "\(Self.playerNames[attacker.owner])完成行棋。"
         }
         state.ply += 1; selected = nil
+        let previousTurn = state.lastTurn
+        state.lastTurn = turn
+        if presentationEnabled { hasArrived = false; presentation = .init(record: turn, piecesBefore: before, previousTurn: previousTurn, attacker: attacker, duration: moveDuration) }
         state.recentMoves.append(move); if state.recentMoves.count > 16 { state.recentMoves.removeFirst() }
         appendLog(event)
         advanceTurn(); save(); ArcadeStyle.feedback(); return true
     }
 
     func playAI() {
-        guard !paused, state.phase == .playing, state.currentPlayer != 0 else { return }
+        guard !paused, !isPresenting, state.phase == .playing, state.currentPlayer != 0 else { return }
         if let move = bestAIMove() { perform(move) }
         else { eliminate(state.currentPlayer); appendLog("无棋可走，\(Self.playerNames[state.currentPlayer])出局。"); advanceTurn(); save() }
     }

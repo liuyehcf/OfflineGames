@@ -67,6 +67,8 @@ final class OfflineGamesUITests: XCTestCase {
             let target = app.buttons["military.cell.\(targetX).8"]
             XCTAssertEqual(target.value as? String, "可攻击")
             target.tap()
+            let captured = expectation(for: NSPredicate(format: "label CONTAINS %@", "红方"), evaluatedWith: target)
+            wait(for: [captured], timeout: 4)
             attach(app, name: "Capture after tapping opponent")
             XCTAssertTrue(target.label.contains("红方"), "点击敌方棋子后应完成进攻，而不是取消选择")
             XCTAssertTrue(target.label.contains("司令"))
@@ -91,6 +93,8 @@ final class OfflineGamesUITests: XCTestCase {
         XCTAssertEqual(target.value as? String, "可攻击")
         attach(app, name: "Bomb corner attack")
         target.tap()
+        let removed = expectation(for: NSPredicate(format: "label CONTAINS %@", "空站"), evaluatedWith: bomb)
+        wait(for: [removed], timeout: 4)
         XCTAssertTrue(bomb.label.contains("空站")); XCTAssertTrue(target.label.contains("空站"))
     }
 
@@ -107,6 +111,48 @@ final class OfflineGamesUITests: XCTestCase {
         app.terminate(); app.launch(); app.buttons["game.military"].tap(); app.buttons["military.layouts"].tap()
         app.swipeUp(); app.swipeUp(); app.swipeUp()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "My Layout")).firstMatch.exists)
+    }
+
+    @objc @MainActor
+    func testMilitaryBattleResultsAndLastMoveSurviveRelaunch() throws {
+        for (attack, defense, result) in [(9, 2, "attackerWins"), (1, 9, "defenderWins"), (11, 2, "bothDie")] {
+            func piece(_ owner: Int, _ kind: Int, _ x: Int, _ y: Int) -> [String: Any] {
+                ["id": UUID().uuidString, "owner": owner, "kind": kind, "position": ["x": x, "y": y], "revealed": false]
+            }
+            let pieces = [piece(0, attack, 8, 8), piece(1, defense, 11, 8), piece(0, 1, 6, 15),
+                          piece(0, 0, 7, 16), piece(1, 0, 16, 9), piece(2, 0, 9, 0), piece(3, 0, 0, 7)]
+            let state: [String: Any] = ["pieces": pieces, "phase": "playing", "currentPlayer": 0, "eliminated": [false, false, false, false],
+                                      "ply": 0, "quietMoves": 0, "message": "轮到你行棋", "log": [], "recentMoves": []]
+            let fixture = String(decoding: try JSONSerialization.data(withJSONObject: state), as: UTF8.self)
+            let app = launchApp(militaryFixture: fixture, militaryFreezeAI: true)
+            app.buttons["game.military"].tap()
+            app.buttons["military.cell.8.8"].tap(); app.buttons["military.cell.11.8"].tap()
+            let feedback = app.descendants(matching: .any)["military.moveResult"]
+            XCTAssertTrue(feedback.waitForExistence(timeout: 5))
+            XCTAssertEqual(feedback.value as? String, result)
+            XCTAssertTrue(app.descendants(matching: .any)["military.lastMove"].exists)
+            attach(app, name: "Military Result \(result)")
+            app.terminate(); app.launchEnvironment.removeValue(forKey: "OFFLINE_GAMES_UI_TEST_MILITARY_STATE"); app.launch()
+            app.buttons["game.military"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["military.moveResult"].waitForExistence(timeout: 5))
+            XCTAssertEqual(app.descendants(matching: .any)["military.moveResult"].value as? String, result)
+            app.terminate()
+        }
+    }
+
+    @objc @MainActor
+    func testMilitaryAnimationSliderPersists() throws {
+        let app = launchApp(militaryFreezeAI: true); app.buttons["game.military"].tap()
+        app.buttons["military.animationSettings"].tap()
+        let duration = app.staticTexts["military.animationDuration"]
+        XCTAssertTrue(duration.waitForExistence(timeout: 5)); XCTAssertEqual(duration.label, "0.5 秒")
+        app.sliders["military.animationSpeed"].adjust(toNormalizedSliderPosition: 0.9)
+        let changed = expectation(for: NSPredicate(format: "label != %@", "0.5 秒"), evaluatedWith: duration)
+        wait(for: [changed], timeout: 3)
+        let value = duration.label; app.buttons["完成"].tap()
+        app.terminate(); app.launch(); app.buttons["game.military"].tap(); app.buttons["military.animationSettings"].tap()
+        XCTAssertTrue(app.staticTexts["military.animationDuration"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["military.animationDuration"].label, value)
     }
 
     @MainActor
@@ -307,10 +353,11 @@ final class OfflineGamesUITests: XCTestCase {
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 
-    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil, doudizhuFixture: String? = nil, effectPreview: Bool = false, klondikeFixture: String? = nil) -> XCUIApplication {
+    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil, doudizhuFixture: String? = nil, effectPreview: Bool = false, klondikeFixture: String? = nil, militaryFreezeAI: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_STORAGE"] = "OfflineGamesUITests.\(UUID().uuidString)"
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_MILITARY_STATE"] = militaryFixture
+        if militaryFreezeAI { app.launchEnvironment["OFFLINE_GAMES_UI_TEST_MILITARY_FREEZE_AI"] = "1" }
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_SPIDER_STATE"] = spiderFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_DOUDIZHU_STATE"] = doudizhuFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_KLONDIKE_STATE"] = klondikeFixture

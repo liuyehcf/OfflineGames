@@ -11,22 +11,24 @@ struct MilitaryView: View {
     @State private var showingLayouts = false
     @State private var savingLayout = false
     @State private var layoutTitle = ""
+    @State private var showingAnimationSettings = false
 
     var body: some View {
         GeometryReader { geometry in
-            let side = min(geometry.size.width - 16, max(240, min(720, geometry.size.height - 285)))
+            let side = min(geometry.size.width - 16, max(240, min(720, geometry.size.height - 305)))
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
                     Image(systemName: "flag.fill").foregroundStyle(QQArmyStyle.gold)
                     Text("四国军棋").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
                     Spacer()
+                    Button { game.paused = true; showingAnimationSettings = true } label: { Text("速度").font(.system(size: 11)).foregroundStyle(QQArmyStyle.gold) }.accessibilityIdentifier("military.animationSettings")
                     Button { game.paused = true; showingRules = true } label: { Text("帮助").font(.system(size: 11)).foregroundStyle(QQArmyStyle.gold) }
                     Button { game.paused = true; showingRestart = true } label: { Text("重开").font(.system(size: 11)).foregroundStyle(QQArmyStyle.gold) }.accessibilityLabel("重新布阵")
                     Button { game.paused = true; game.save(); dismiss() } label: { Image(systemName: "xmark").foregroundStyle(.white).font(.system(size: 13)).frame(width: 24, height: 24) }.accessibilityLabel("返回大厅")
                 }.padding(.horizontal, 10).padding(.vertical, 7).background(ArmyCamouflage())
 
                 HStack {
-                    Text(game.state.phase == .deployment ? "调度棋子" : game.state.phase == .finished ? "对局结束" : "第 \(game.state.ply + 1) 手")
+                    Text(game.state.phase == .deployment ? "调度棋子" : game.isPresenting ? "第 \(game.presentation!.record.number) 手" : game.state.phase == .finished ? "对局结束" : "第 \(game.state.ply + 1) 手")
                         .font(.system(size: 12, weight: .bold)).foregroundStyle(QQArmyStyle.gold)
                     Spacer()
                     Text("四暗 · 对家组队").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
@@ -50,12 +52,24 @@ struct MilitaryView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(game.state.phase == .deployment ? "布阵方案：\(game.layoutName)" : game.state.phase == .finished ? "对局结束" : game.state.currentPlayer == 0 ? "轮到你行棋" : "\(QQArmyStyle.names[game.state.currentPlayer])正在思考…")
+                        Text(game.state.phase == .deployment ? "布阵方案：\(game.layoutName)" : game.isPresenting ? (game.hasArrived ? "本步结果" : "\(QQArmyStyle.names[game.presentation!.record.actor])正在行棋…") : game.state.phase == .finished ? "对局结束" : game.state.currentPlayer == 0 ? "轮到你行棋" : "\(QQArmyStyle.names[game.state.currentPlayer])准备行棋")
                             .font(.system(size: 13, weight: .bold)).foregroundStyle(QQArmyStyle.gold)
                         Spacer()
                         if let piece = game.selectedPiece, piece.owner == 0 { Text("已选：\(piece.kind.name)").font(.system(size: 12)).foregroundStyle(.white) }
                     }
-                    Text(QQArmyStyle.message(game.state.message)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+                    if let turn = game.isPresenting && !game.hasArrived ? game.presentation?.previousTurn : game.state.lastTurn {
+                        HStack(spacing: 6) {
+                            Image(systemName: turn.outcome.symbol).foregroundStyle(turn.outcome.color)
+                            Text("上一手：\(turn.capturedFlag ? "夺取军旗" : turn.outcome.title)").foregroundStyle(turn.outcome.color)
+                        }.font(.system(size: 13, weight: .bold))
+                            .accessibilityElement(children: .combine).accessibilityIdentifier("military.moveResult").accessibilityValue(turn.outcome.rawValue)
+                        Text("\(QQArmyStyle.names[turn.actor])\(turn.defender.map { " → " + QQArmyStyle.names[$0] } ?? "") · \(turn.outcome.detail)")
+                            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                    } else if game.isPresenting {
+                        Text(String(format: "本步移动 %.1f 秒，抵达后显示结果", game.presentation!.duration)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                    } else {
+                        Text(QQArmyStyle.message(game.state.message)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+                    }
                 }.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 6)
                     .background(QQArmyStyle.panel).overlay(Rectangle().stroke(QQArmyStyle.border.opacity(0.6), lineWidth: 0.5).allowsHitTesting(false))
                     .padding(.horizontal, 8)
@@ -102,21 +116,53 @@ struct MilitaryView: View {
         }
         .sheet(isPresented: $showingLog) { RulesSheet(title: "本局战报", rules: game.state.log.isEmpty ? ["尚未发生行棋。"] : game.state.log.map(QQArmyStyle.message)) }
         .sheet(isPresented: $showingLayouts) { ArmyLayoutsView(game: game) }
+        .sheet(isPresented: $showingAnimationSettings) {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack {
+                        Text("每步移动用时").font(.headline)
+                        Spacer()
+                        Text(String(format: "%.1f 秒", game.moveDuration)).font(.title2.bold()).monospacedDigit().accessibilityIdentifier("military.animationDuration")
+                    }
+                    Slider(value: Binding(get: { game.moveDuration }, set: { game.setMoveDuration($0) }), in: 0.1...2, step: 0.1)
+                        .accessibilityLabel("走棋动画用时").accessibilityValue(String(format: "%.1f 秒", game.moveDuration)).accessibilityIdentifier("military.animationSpeed")
+                    HStack { Text("更快 · 0.1 秒"); Spacer(); Text("更慢 · 2 秒") }.font(.caption).foregroundStyle(.secondary)
+                    Text("交战后会短暂停留显示结果。设置保存在本机，调整后从下一步生效。").font(.subheadline).foregroundStyle(.secondary)
+                    Button("恢复默认 0.5 秒") { game.setMoveDuration(0.5) }
+                    Spacer()
+                }.padding(24).navigationTitle("走棋动画").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showingAnimationSettings = false } } }
+            }.presentationDetents([.medium]).tint(.orange)
+        }
         .alert("保存自定义布局", isPresented: $savingLayout) {
             TextField("布局名称", text: $layoutTitle)
             Button("保存") { game.saveLayout(named: layoutTitle) }
             Button("取消", role: .cancel) { }
         } message: { Text("同名布局会更新，下次布阵默认使用保存的布局。") }
-        .task(id: "\(game.state.phase.rawValue)-\(game.state.ply)-\(game.state.currentPlayer)-\(game.paused)-\(scenePhase == .active)") {
-            guard game.state.phase == .playing, game.state.currentPlayer != 0, !game.paused, scenePhase == .active else { return }
-            do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+        .task(id: "\(game.state.phase.rawValue)-\(game.state.ply)-\(game.state.currentPlayer)-\(game.paused)-\(game.isPresenting)-\(scenePhase == .active)") {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_MILITARY_FREEZE_AI"] == "1" { return }
+            #endif
+            guard !game.isPresenting, game.state.phase == .playing, game.state.currentPlayer != 0, !game.paused, scenePhase == .active else { return }
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             if !Task.isCancelled { game.playAI() }
         }
-        .onAppear { game.paused = false }
-        .onDisappear { game.paused = true; game.save() }
+        .task(id: game.presentation?.id) {
+            guard let presentation = game.presentation else { return }
+            do {
+                try await Task.sleep(for: .seconds(presentation.duration))
+                game.arrivePresentation(presentation.id)
+                try await Task.sleep(for: .seconds(MilitaryGame.resultDisplayDuration))
+            } catch { return }
+            if !Task.isCancelled { game.finishPresentation(presentation.id) }
+        }
+        .onAppear { game.presentationEnabled = true; game.paused = false }
+        .onDisappear { game.presentationEnabled = false; game.finishPresentation(); game.paused = true; game.save() }
+        .onChange(of: game.paused) { _, paused in if paused { game.finishPresentation() } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { game.paused = true; game.save() } }
         .onChange(of: showingRules) { _, presented in if !presented { game.paused = false } }
         .onChange(of: showingLog) { _, presented in if !presented { game.paused = false } }
         .onChange(of: showingRestart) { _, presented in if !presented { game.paused = false } }
+        .onChange(of: showingAnimationSettings) { _, presented in if !presented { game.paused = false } }
     }
 }
