@@ -16,24 +16,23 @@ struct ArmyLayoutsView: View {
                     }
                 }
             }
-            .scrollContentBackground(.hidden).background(ArcadeStyle.background)
+            .scrollContentBackground(.hidden).background(QQArmyStyle.table)
             .navigationTitle("布局库").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-        }
+        }.preferredColorScheme(.dark)
     }
     private func row(_ layout: ArmyLayout) -> some View {
         Button { game.applyLayout(layout); dismiss() } label: {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(layout.name).font(.headline).foregroundStyle(ArcadeStyle.ink)
+                    Text(layout.name).font(.headline).foregroundStyle(.white)
                     Text(layout.summary).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(20), spacing: 2), count: 5), spacing: 2) {
                     ForEach(0..<30) { i in
-                        Text(layout.cells[i]?.shortName ?? "营").font(.system(size: 12, weight: .semibold))
-                            .frame(width: 20, height: 20).foregroundStyle(layout.cells[i] == nil ? ArcadeStyle.green : .white)
-                            .background(layout.cells[i] == nil ? ArcadeStyle.green.opacity(0.08) : ArmyColors.players[0], in: RoundedRectangle(cornerRadius: 3))
+                        if let kind = layout.cells[i] { ArmyPieceFace(owner: 0, kind: kind).frame(width: 20, height: 16) }
+                        else { Circle().stroke(QQArmyStyle.gold.opacity(0.6), lineWidth: 1).frame(width: 16, height: 16) }
                     }
                 }.frame(width: 108).accessibilityHidden(true)
             }.padding(.vertical, 6)
