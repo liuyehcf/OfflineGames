@@ -177,7 +177,8 @@ final class OfflineGamesUITests: XCTestCase {
         let moves = app.descendants(matching: .any)["spider.moves"]
         XCTAssertTrue(moves.waitForExistence(timeout: 5)); let before = moves.label
         app.buttons["spider.deal"].tap(); XCTAssertNotEqual(moves.label, before)
-        app.buttons["spider.undo"].tap(); XCTAssertEqual(moves.label, before)
+        app.buttons["spider.menu"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.buttons["撤销"].tap(); XCTAssertEqual(moves.label, before)
         app.buttons["spider.deal"].tap(); let after = moves.label
         attach(app, name: "Spider")
         app.terminate(); app.launch(); openGame(app, identifier: "game.spider")
@@ -197,7 +198,8 @@ final class OfflineGamesUITests: XCTestCase {
         XCTAssertEqual(source.value as? String, "已选择")
         target.tap()
         XCTAssertTrue(source.label.contains("第 2 列")); XCTAssertTrue(tail.label.contains("第 2 列"))
-        app.buttons["spider.undo"].tap()
+        app.buttons["spider.menu"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.buttons["撤销"].tap()
         XCTAssertTrue(source.label.contains("第 1 列"))
         source.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).press(forDuration: 1, thenDragTo: target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
         XCTAssertTrue(source.label.contains("第 2 列")); XCTAssertTrue(tail.label.contains("第 2 列"))
@@ -269,6 +271,22 @@ final class OfflineGamesUITests: XCTestCase {
     @MainActor private func openGame(_ app: XCUIApplication, identifier: String) {
         for _ in 0..<4 { if app.buttons[identifier].isHittable { break }; app.swipeUp() }
         app.buttons[identifier].tap()
+    }
+
+    @objc @MainActor
+    func testSpiderXPMenuDifficultyAndZoom() throws {
+        let app = launchApp(); openGame(app, identifier: "game.spider")
+        app.buttons["spider.menu"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        app.buttons["新游戏"].tap(); app.buttons["双花色"].tap()
+        let changedMode = expectation(for: NSPredicate(format: "label == %@", "双花色"), evaluatedWith: app.staticTexts["spider.mode"])
+        wait(for: [changedMode], timeout: 3)
+        XCTAssertEqual(app.staticTexts["spider.mode"].label, "双花色")
+        app.buttons["spider.zoom"].tap()
+        let enlarged = expectation(for: NSPredicate(format: "label == %@", "缩小牌桌"), evaluatedWith: app.buttons["spider.zoom"])
+        wait(for: [enlarged], timeout: 3)
+        XCTAssertEqual(app.buttons["spider.zoom"].label, "缩小牌桌")
+        app.buttons["spider.zoom"].tap()
+        attach(app, name: "XP Spider")
     }
 
     private func captureFixture() throws -> String {

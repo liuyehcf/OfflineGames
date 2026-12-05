@@ -34,9 +34,11 @@ final class SpiderGame: ObservableObject {
     @Published var selected: SpiderSelection?
     @Published var hintedColumn: Int?
     @Published var paused = false
+    @Published var back: KlondikeBack
     private let defaults: UserDefaults
     init(defaults: UserDefaults = .standard, initialState: SpiderState? = nil) {
         self.defaults = defaults
+        back = KlondikeBack(rawValue: defaults.string(forKey: "spider.back") ?? "blue") ?? .blue
         if let initialState { state = initialState }
         else if let saved = LocalSave.read(SpiderState.self, key: "spider.v1", defaults: defaults), saved.columns.count == 10 {
             state = saved
@@ -54,6 +56,7 @@ final class SpiderGame: ObservableObject {
     }
     func newGame(_ mode: SpiderMode) { state = Self.deal(mode); selected = nil; hintedColumn = nil; paused = false; save() }
     func save() { LocalSave.write(state, key: "spider.v1", defaults: defaults) }
+    func setBack(_ style: KlondikeBack) { back = style; defaults.set(style.rawValue, forKey: "spider.back") }
     func canLift(_ selection: SpiderSelection) -> Bool {
         guard (0..<10).contains(selection.column), state.columns[selection.column].indices.contains(selection.index) else { return false }
         let cards = Array(state.columns[selection.column].dropFirst(selection.index))

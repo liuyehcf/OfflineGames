@@ -165,15 +165,15 @@ struct CardArt: View {
                         RoundedRectangle(cornerRadius: 3).fill(cells.contains(i) ? color : color.opacity(0.04)).frame(height: 15)
                     }
                 }.padding(12)
-            case .poker, .spider:
+            case .poker:
                 ZStack {
-                    CardFace(card: .init(id: 0, rank: kind == .poker ? 17 : 13, suit: 1)).frame(width: 46, height: 65).rotationEffect(.degrees(-14)).offset(x: -12, y: -5)
-                    CardFace(card: .init(id: 1, rank: kind == .poker ? 14 : 12, suit: 0)).frame(width: 46, height: 65).rotationEffect(.degrees(10)).offset(x: 13, y: 8)
+                    CardFace(card: .init(id: 0, rank: 17, suit: 1)).frame(width: 46, height: 65).rotationEffect(.degrees(-14)).offset(x: -12, y: -5)
+                    CardFace(card: .init(id: 1, rank: 14, suit: 0)).frame(width: 46, height: 65).rotationEffect(.degrees(10)).offset(x: 13, y: 8)
                 }
-            case .solitaire:
+            case .spider, .solitaire:
                 ZStack {
                     XPCardView(card: .init(id: 0, rank: 13, suit: 1), faceUp: false).frame(width: 42, height: 61).rotationEffect(.degrees(-13)).offset(x: -12, y: -6)
-                    XPCardView(card: .init(id: 1, rank: 1, suit: 0)).frame(width: 42, height: 61).rotationEffect(.degrees(10)).offset(x: 13, y: 8)
+                    XPCardView(card: .init(id: 1, rank: kind == .spider ? 13 : 1, suit: 0)).frame(width: 42, height: 61).rotationEffect(.degrees(10)).offset(x: 13, y: 8)
                 }
             }
         }.foregroundStyle(color).rotationEffect(.degrees(-6))
