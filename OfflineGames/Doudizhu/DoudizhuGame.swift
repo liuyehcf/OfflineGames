@@ -2,6 +2,12 @@ import Combine
 import Foundation
 
 enum DoudizhuPhase: String, Codable { case bidding, playing, finished }
+struct DoudizhuPlayEvent: Identifiable {
+    let id = UUID()
+    let player: Int
+    let pattern: DoudizhuPattern
+    let cards: [PlayingCard]
+}
 struct DoudizhuState: Codable {
     var hands: [[PlayingCard]] = [[], [], []]
     var bottom: [PlayingCard] = []
@@ -31,10 +37,14 @@ final class DoudizhuGame: ObservableObject {
     @Published var selected: Set<Int> = []
     @Published var paused = false
     @Published var points: Int
+    @Published var soundsEnabled: Bool
+    @Published var lastPlayEvent: DoudizhuPlayEvent?
     private let defaults: UserDefaults
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, initialState: DoudizhuState? = nil) {
         self.defaults = defaults; points = defaults.integer(forKey: "doudizhu.points")
-        if let saved = LocalSave.read(DoudizhuState.self, key: "doudizhu.v1", defaults: defaults), saved.hands.count == 3 {
+        soundsEnabled = defaults.object(forKey: "doudizhu.sounds") as? Bool ?? true
+        if let initialState { state = initialState }
+        else if let saved = LocalSave.read(DoudizhuState.self, key: "doudizhu.v1", defaults: defaults), saved.hands.count == 3 {
             state = saved
         } else { state = Self.deal() }
     }
@@ -46,10 +56,11 @@ final class DoudizhuGame: ObservableObject {
         state.bottom = Array(deck.suffix(3)); return state
     }
     static func sort(_ hand: [PlayingCard]) -> [PlayingCard] { hand.sorted { $0.rank == $1.rank ? $0.suit < $1.suit : $0.rank > $1.rank } }
-    func newGame() { state = Self.deal(); selected = []; paused = false; save() }
+    func newGame() { state = Self.deal(); selected = []; lastPlayEvent = nil; paused = false; save() }
+    func toggleSounds() { soundsEnabled.toggle(); defaults.set(soundsEnabled, forKey: "doudizhu.sounds") }
     func save() { LocalSave.write(state, key: "doudizhu.v1", defaults: defaults) }
     func toggle(_ card: PlayingCard) {
-        guard state.phase == .playing, state.currentPlayer == 0, !paused else { return }
+        guard state.phase == .playing, !paused else { return }
         if !selected.insert(card.id).inserted { selected.remove(card.id) }
         ArcadeStyle.feedback()
     }
@@ -77,14 +88,18 @@ final class DoudizhuGame: ObservableObject {
         state.hands[player].removeAll { ids.contains($0.id) }; state.lastCards = Self.sort(cards)
         state.lastPattern = pattern; state.lastPlayer = player; state.passes = 0; state.playCounts[player] += 1
         if pattern.kind == .bomb || pattern.kind == .rocket { state.multiplier *= 2 }
-        selected = []; event("\(Self.names[player])出\(pattern.kind.name)：\(cards.map(\.name).joined(separator: " "))")
+        if player == 0 { selected = [] }
+        lastPlayEvent = DoudizhuPlayEvent(player: player, pattern: pattern, cards: cards)
+        event("\(Self.names[player])出\(pattern.kind.name)：\(cards.map(\.name).joined(separator: " "))")
         if state.hands[player].isEmpty { finish(player) } else { state.currentPlayer = (player + 1) % 3 }
         save(); ArcadeStyle.feedback(); return true
     }
-    func playSelected() { _ = play(state.hands[0].filter { selected.contains($0.id) }) }
+    func playSelected() { guard state.currentPlayer == 0 else { return }; _ = play(state.hands[0].filter { selected.contains($0.id) }) }
     @discardableResult func pass() -> Bool {
         guard state.phase == .playing, !paused, state.lastPattern != nil, state.lastPlayer != state.currentPlayer else { state.message = "本轮由你领出，不能不出。"; return false }
-        let player = state.currentPlayer; state.passes += 1; selected = []; event("\(Self.names[player])不出。")
+        let player = state.currentPlayer; state.passes += 1
+        if player == 0 { selected = [] }
+        event("\(Self.names[player])不出。")
         state.currentPlayer = (player + 1) % 3
         if state.passes == 2 { state.lastPattern = nil; state.lastCards = []; state.lastPlayer = nil; state.passes = 0; state.message = "其他两家不出，本轮由\(Self.names[state.currentPlayer])领出。" }
         save(); return true

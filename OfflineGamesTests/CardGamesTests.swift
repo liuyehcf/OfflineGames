@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import Testing
 @testable import OfflineGames
 
@@ -91,6 +92,46 @@ struct CardGamesTests {
         #expect(game.play(bomb)); #expect(game.state.multiplier == 4); #expect(game.state.roundPoints == 16)
         let restored = DoudizhuGame(defaults: defaults)
         #expect(restored.points == 16); #expect(restored.state.phase == .finished)
+    }
+
+    @Test func doudizhuFeedbackEmitsForPlaysAndMutePersists() throws {
+        let defaults = storage(), game = DoudizhuGame(defaults: defaults)
+        game.bid(3)
+        let card = game.state.hands[0][0]
+        #expect(game.play([card]))
+        let event = try #require(game.lastPlayEvent)
+        #expect(event.player == 0); #expect(event.cards == [card]); #expect(event.pattern.kind == .single)
+        #expect(game.pass()); #expect(game.lastPlayEvent?.id == event.id)
+        #expect(game.pass()); #expect(game.lastPlayEvent?.id == event.id)
+        #expect(!game.play([])); #expect(game.lastPlayEvent?.id == event.id)
+        game.toggleSounds(); #expect(!DoudizhuGame(defaults: defaults).soundsEnabled)
+        game.newGame(); #expect(game.lastPlayEvent == nil)
+    }
+
+    @Test func doudizhuPreselectionSurvivesAITurns() {
+        let game = DoudizhuGame(defaults: storage()); game.bid(3); game.state.currentPlayer = 1
+        let card = game.state.hands[0][0]
+        game.toggle(card); #expect(game.selected.contains(card.id))
+        #expect(game.play([game.state.hands[1][0]])); #expect(game.selected.contains(card.id))
+        #expect(game.pass()); #expect(game.selected.contains(card.id))
+    }
+
+    @Test func allDoudizhuCalloutsAndEffectsAreBundledAndDecodable() throws {
+        var assets: Set<String> = ["ddz_fx_select"]
+        for kind in DoudizhuKind.allCases {
+            let pattern = DoudizhuPattern(kind: kind, rank: 3, count: 1)
+            assets.insert("ddz_fx_\(pattern.effectKey)"); assets.insert("ddz_voice_\(pattern.voiceKey)")
+        }
+        for rank in 3...17 {
+            assets.insert("ddz_voice_single_\(rank)")
+            if rank <= 15 { assets.insert("ddz_voice_pair_\(rank)"); assets.insert("ddz_voice_triple_\(rank)") }
+        }
+        #expect(assets.count == 62)
+        for name in assets {
+            let url = try #require(Bundle.main.url(forResource: name, withExtension: "wav"))
+            let file = try AVAudioFile(forReading: url)
+            #expect(file.length > 0); #expect(file.processingFormat.sampleRate == 22050)
+        }
     }
 
     @Test(arguments: SpiderMode.allCases)

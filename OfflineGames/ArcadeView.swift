@@ -13,6 +13,7 @@ struct ArcadeView: View {
         var defaults = UserDefaults.standard
         var militaryFixture: MilitaryState?
         var spiderFixture: SpiderState?
+        var doudizhuFixture: DoudizhuState?
         #if DEBUG
         if let suite = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_STORAGE"],
            let testDefaults = UserDefaults(suiteName: suite) {
@@ -23,12 +24,15 @@ struct ArcadeView: View {
             if let fixture = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_SPIDER_STATE"] {
                 spiderFixture = try? JSONDecoder().decode(SpiderState.self, from: Data(fixture.utf8))
             }
+            if let fixture = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_DOUDIZHU_STATE"] {
+                doudizhuFixture = try? JSONDecoder().decode(DoudizhuState.self, from: Data(fixture.utf8))
+            }
         }
         #endif
         _sudoku = StateObject(wrappedValue: SudokuGame(defaults: defaults))
         _tetris = StateObject(wrappedValue: TetrisGame(defaults: defaults))
         _military = StateObject(wrappedValue: MilitaryGame(defaults: defaults, initialState: militaryFixture))
-        _doudizhu = StateObject(wrappedValue: DoudizhuGame(defaults: defaults))
+        _doudizhu = StateObject(wrappedValue: DoudizhuGame(defaults: defaults, initialState: doudizhuFixture))
         _spider = StateObject(wrappedValue: SpiderGame(defaults: defaults, initialState: spiderFixture))
     }
 

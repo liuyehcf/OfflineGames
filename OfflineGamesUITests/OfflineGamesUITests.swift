@@ -124,6 +124,54 @@ final class OfflineGamesUITests: XCTestCase {
     }
 
     @MainActor
+    func testDoudizhuOverlappingHandTapAndSwipeSelection() throws {
+        let app = launchApp(doudizhuFixture: try doudizhuFixture())
+        openGame(app, identifier: "game.doudizhu")
+        let first = app.buttons["doudizhu.card.53"], middle = app.buttons["doudizhu.card.32"], last = app.buttons["doudizhu.card.0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        let y = first.frame.minY
+        first.tap(); XCTAssertEqual(first.value as? String, "已选中")
+        XCTAssertLessThan(first.frame.minY, y - 12)
+        XCTAssertEqual(app.buttons["doudizhu.card.52"].value as? String, "未选中")
+        middle.tap(); last.tap()
+        XCTAssertEqual(middle.value as? String, "已选中"); XCTAssertEqual(last.value as? String, "已选中")
+        app.buttons["doudizhu.clear"].tap()
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).press(forDuration: 0.05, thenDragTo: middle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+        let selected = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND value == %@", "doudizhu.card.", "已选中"))
+        XCTAssertEqual(selected.count, 11)
+        attach(app, name: "Doudizhu Hand")
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).press(forDuration: 0.05, thenDragTo: middle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+        XCTAssertEqual(selected.count, 0)
+    }
+
+    @MainActor
+    func testDoudizhuRolesMuteAndSpecialPlayEffects() throws {
+        for (ids, kind) in [([0, 1, 2, 3], "bomb"), ([0, 1, 2, 4, 5, 6], "tripleStraight"), ([53, 52], "rocket")] {
+            let app = launchApp(doudizhuFixture: try doudizhuFixture(hand: ids), effectPreview: true)
+            openGame(app, identifier: "game.doudizhu")
+            XCTAssertTrue(app.images["doudizhu.avatar.0"].exists || app.otherElements["doudizhu.avatar.0"].exists)
+            XCTAssertTrue(app.buttons["doudizhu.sound"].exists)
+            app.buttons["doudizhu.sound"].tap(); XCTAssertEqual(app.buttons["doudizhu.sound"].label, "开启音效")
+            app.buttons["doudizhu.hint"].tap(); app.buttons["doudizhu.play"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["doudizhu.effect.\(kind)"].waitForExistence(timeout: 3))
+            attach(app, name: "Doudizhu \(kind)")
+            app.terminate(); app.launch(); openGame(app, identifier: "game.doudizhu")
+            XCTAssertEqual(app.buttons["doudizhu.sound"].label, "开启音效")
+            app.terminate()
+        }
+    }
+
+    private func doudizhuFixture(hand ids: [Int] = [53, 52, 48, 49, 44, 45, 40, 41, 36, 37, 32, 33, 28, 29, 24, 20, 16, 12, 8, 0]) throws -> String {
+        func card(_ id: Int) -> [String: Int] { ["id": id, "rank": id == 53 ? 17 : id == 52 ? 16 : id / 4 + 3, "suit": id % 4] }
+        let remaining = (0..<54).filter { !ids.contains($0) }
+        let state: [String: Any] = ["hands": [ids.map(card), Array(remaining.prefix(17)).map(card), Array(remaining.dropFirst(17).prefix(17)).map(card)],
+            "bottom": Array(ids.suffix(3)).map(card), "phase": "playing", "currentPlayer": 0, "landlord": 0,
+            "highestBid": 3, "highestBidder": 0, "bidsMade": 3, "bids": [3, 0, 0], "lastCards": [],
+            "passes": 0, "multiplier": 1, "playCounts": [0, 0, 0], "roundPoints": 0, "actionNumber": 0, "message": "轮到你出牌", "log": []]
+        return String(decoding: try JSONSerialization.data(withJSONObject: state), as: UTF8.self)
+    }
+
+    @MainActor
     func testSpiderDealUndoAndRestore() throws {
         let app = launchApp(); openGame(app, identifier: "game.spider")
         let moves = app.descendants(matching: .any)["spider.moves"]
@@ -178,11 +226,13 @@ final class OfflineGamesUITests: XCTestCase {
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 
-    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil) -> XCUIApplication {
+    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil, doudizhuFixture: String? = nil, effectPreview: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_STORAGE"] = "OfflineGamesUITests.\(UUID().uuidString)"
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_MILITARY_STATE"] = militaryFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_SPIDER_STATE"] = spiderFixture
+        app.launchEnvironment["OFFLINE_GAMES_UI_TEST_DOUDIZHU_STATE"] = doudizhuFixture
+        if effectPreview { app.launchEnvironment["OFFLINE_GAMES_UI_TEST_EFFECT_PREVIEW"] = "1" }
         app.launch()
         return app
     }

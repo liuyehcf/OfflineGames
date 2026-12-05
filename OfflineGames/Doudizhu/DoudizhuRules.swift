@@ -1,6 +1,6 @@
 import Foundation
 
-enum DoudizhuKind: String, Codable {
+enum DoudizhuKind: String, Codable, CaseIterable {
     case single, pair, triple, tripleSingle, triplePair, straight, pairStraight, tripleStraight, airplaneSingles, airplanePairs, fourSingles, fourPairs, bomb, rocket
     var name: String {
         switch self {
