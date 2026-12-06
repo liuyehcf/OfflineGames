@@ -120,7 +120,7 @@ struct TempleRunView: View {
     }
     private func menu(landscape:Bool) -> some View {
         ZStack {
-            Color.black.opacity(0.35).ignoresSafeArea()
+            Color.black.opacity(0.35).ignoresSafeArea().allowsHitTesting(false)
             VStack(spacing:landscape ? 8 : 14) {
                 if !landscape { TempleRunEmblem().frame(width:100,height:110) }
                 Text("TEMPLE RUN").font(.system(size:landscape ? 29 : 37,weight:.black,design:.serif)).foregroundStyle(gold).shadow(color:.black,radius:3,x:0,y:2)

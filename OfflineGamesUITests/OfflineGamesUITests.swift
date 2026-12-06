@@ -1,6 +1,62 @@
 import XCTest
 
 final class OfflineGamesUITests: XCTestCase {
+    @MainActor
+    func testCompactLobbyShowsEveryGameAndKeepsNavigation() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .portrait
+        let app=launchApp()
+        let identifiers=["sudoku","military","tetris","doudizhu","spider","klondike","town","runner"]
+        XCTAssertTrue(app.buttons["game.runner"].waitForExistence(timeout:10))
+        for name in identifiers { XCTAssertTrue(app.buttons["game."+name].isHittable,name) }
+        let first=app.buttons["game.sudoku"].frame
+        XCTAssertLessThan(first.width,150);XCTAssertLessThan(first.height,150)
+        XCTAssertEqual(first.midY,app.buttons["game.tetris"].frame.midY,accuracy:3)
+        XCTAssertGreaterThan(app.buttons["game.doudizhu"].frame.midY,first.midY)
+        attach(app,name:"Compact game lobby portrait")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let window=app.windows.firstMatch
+        let rotated=expectation(for:NSPredicate { _,_ in window.frame.width>window.frame.height },evaluatedWith:window)
+        wait(for:[rotated],timeout:15)
+        for name in identifiers { XCTAssertTrue(app.buttons["game."+name].isHittable,name) }
+        XCTAssertEqual(app.buttons["game.sudoku"].frame.midY,app.buttons["game.doudizhu"].frame.midY,accuracy:3)
+        XCTAssertGreaterThan(app.buttons["game.spider"].frame.midY,app.buttons["game.sudoku"].frame.midY)
+        attach(app,name:"Compact game lobby landscape")
+        app.buttons["game.runner"].tap()
+        XCTAssertTrue(app.buttons["runner.start"].waitForExistence(timeout:10))
+        app.buttons["返回大厅"].tap()
+        XCTAssertTrue(app.buttons["game.sudoku"].waitForExistence(timeout:10))
+        app.buttons["game.sudoku"].tap()
+        XCTAssertTrue(app.buttons["sudoku.cell.0"].waitForExistence(timeout:10))
+    }
+
+    @MainActor
+    func testTempleRunCameraAfterEightConsecutiveTurns() throws {
+        var state=try JSONSerialization.jsonObject(with:Data(runnerFixture(phase:"running").utf8)) as! [String:Any]
+        var segments:[[String:Any]]=[],x=0.0,z=0.0,heading=0.0,distance=0.0
+        for index in 0..<20 {
+            let turn=index<8 ? 1 : -1
+            let length=40.0+Double(index)*9
+            segments.append(["id":index+1,"start":["x":x,"z":z],"distance":distance,"length":length,"heading":heading,"turn":turn])
+            x += sin(heading)*length;z -= cos(heading)*length;heading += Double(turn)*Double.pi/2;distance += length
+        }
+        state["segments"]=segments;state["hazards"]=[];state["coins"]=[];state["pickups"]=[]
+        state["power"]="boost";state["powerTime"]=100;state["turnsMade"]=0
+        let fixture=String(decoding:try JSONSerialization.data(withJSONObject:state),as:UTF8.self)
+        let app=launchApp(runnerFixture:fixture,runnerButtons:false)
+        openGame(app,identifier:"game.runner")
+        let scene=app.descendants(matching:.any)["runner.scene"]
+        XCTAssertTrue(scene.waitForExistence(timeout:10))
+        let turned=expectation(for:NSPredicate { _,_ in
+            let text=(scene.value as? String)?.components(separatedBy:"已通过 ").last ?? ""
+            return (Int(text.components(separatedBy:" ").first ?? "0") ?? 0)>=8
+        },evaluatedWith:scene)
+        wait(for:[turned],timeout:35)
+        XCTAssertFalse(app.staticTexts["runner.result"].exists)
+        attach(app,name:"Temple Run level horizon after eight turns")
+        app.buttons["runner.pause"].tap()
+    }
+
     override func setUpWithError() throws { continueAfterFailure = false }
 
     @MainActor

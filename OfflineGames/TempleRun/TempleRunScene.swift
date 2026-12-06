@@ -76,7 +76,7 @@ struct TempleRunSceneView: UIViewRepresentable {
     private let base=RunGLBAsset(name:"run_base",flipTextureCoordinates:true)
     private let scenery=RunGLBAsset(name:"run_scenery",flipTextureCoordinates:true)
     private let obstacles=RunGLBAsset(name:"run_obstacles",flipTextureCoordinates:true)
-    private let coins=[RunGLBAsset(name:"run_yellow",flipTextureCoordinates:true),RunGLBAsset(name:"run_red",flipTextureCoordinates:true),RunGLBAsset(name:"run_blue",flipTextureCoordinates:true)]
+    private let coins=[RunGLBAsset(name:"run_yellow"),RunGLBAsset(name:"run_red"),RunGLBAsset(name:"run_blue")]
     private let powerups: [RunPower:RunGLBAsset] = Dictionary(uniqueKeysWithValues:RunPower.allCases.compactMap { kind in
         RunGLBAsset(name:"run_pickup_"+kind.rawValue).map { (kind,$0) }
     })
@@ -258,8 +258,16 @@ struct TempleRunSceneView: UIViewRepresentable {
     private func coin(_ item:RunCoin,game:TempleRunGame)->SCNNode {
         let asset=coins[min(2,game.coinValue(for:item)-1)],root=SCNNode();root.name="run.coin.\(item.id)"
         if let source=asset?.root {
-            let copy=source.clone();root.addChildNode(copy);paint(copy,image:coinImage)
-            root.scale=SCNVector3(0.1,0.1,0.1)
+            let copy=source.clone();root.addChildNode(copy)
+            copy.enumerateChildNodes { node,_ in
+                guard let geometry=node.geometry else { return }
+                let material=SCNMaterial();material.lightingModel = .blinn
+                material.diffuse.contents=coinImage;material.diffuse.intensity=0.85
+                material.specular.contents=UIColor(white:0.35,alpha:1);material.shininess=0.6
+                material.isDoubleSided=true
+                node.geometry=geometry.copy() as? SCNGeometry;node.geometry?.materials=[material]
+            }
+            root.scale=SCNVector3(0.085,0.085,0.085)
         }
         root.position=position(game,item.distance,Double(item.lane)*TempleRunGame.laneSpacing,Float(item.height))
         root.eulerAngles.y = -Float(game.trackPoint(at:item.distance).1)
@@ -271,12 +279,41 @@ struct TempleRunSceneView: UIViewRepresentable {
         if let source=powerups[item.kind]?.root {
             let copy=source.clone();copy.scale=SCNVector3(0.7,0.7,0.7);root.addChildNode(copy)
             copy.enumerateChildNodes { node,_ in
-                for material in node.geometry?.materials ?? [] { material.lightingModel = .constant;material.isDoubleSided=true }
+                for material in node.geometry?.materials ?? [] {
+                    material.lightingModel = .constant;material.isDoubleSided=true
+                    if item.kind == .shield,let image=material.diffuse.contents as? UIImage { material.diffuse.contents=invisibilityImage(image) }
+                }
             }
         }
         let facing=SCNBillboardConstraint();facing.freeAxes = .Y;root.constraints=[facing]
-        root.addParticleSystem(sparkle())
+        let glow=SCNNode(geometry:SCNPlane(width:1.35,height:1.35)),material=SCNMaterial()
+        material.diffuse.contents=pickupGlowTexture(item.kind);material.diffuse.intensity=0.28
+        material.lightingModel = .constant;material.blendMode = .add;material.isDoubleSided=true;material.writesToDepthBuffer=false
+        glow.geometry?.materials=[material];glow.position.z = -0.04;root.addChildNode(glow)
+        let sparks=sparkle();sparks.birthRate=8;sparks.particleSize=0.055;sparks.particleSizeVariation=0.015
+        root.addParticleSystem(sparks)
         return root
+    }
+    private func invisibilityImage(_ image:UIImage)->UIImage {
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        return UIGraphicsImageRenderer(size:image.size,format:format).image { renderer in
+            image.draw(in:CGRect(origin:.zero,size:image.size))
+            renderer.cgContext.setBlendMode(.sourceIn)
+            let colors=[UIColor(red:0.78,green:0.97,blue:1,alpha:1).cgColor,UIColor(red:0.12,green:0.62,blue:0.96,alpha:1).cgColor] as CFArray
+            if let gradient=CGGradient(colorsSpace:CGColorSpaceCreateDeviceRGB(),colors:colors,locations:[0,1]) {
+                renderer.cgContext.drawLinearGradient(gradient,start:.zero,end:CGPoint(x:0,y:image.size.height),options:[])
+            }
+        }
+    }
+    private func pickupGlowTexture(_ kind:RunPower)->UIImage {
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        return UIGraphicsImageRenderer(size:CGSize(width:64,height:64),format:format).image { renderer in
+            let color:UIColor=kind == .shield ? .cyan : kind == .boost ? .orange : .yellow
+            let colors=[UIColor.white.withAlphaComponent(0.55).cgColor,color.withAlphaComponent(0.16).cgColor,UIColor.clear.cgColor] as CFArray
+            if let gradient=CGGradient(colorsSpace:CGColorSpaceCreateDeviceRGB(),colors:colors,locations:[0,0.3,1]) {
+                renderer.cgContext.drawRadialGradient(gradient,startCenter:CGPoint(x:32,y:32),startRadius:0,endCenter:CGPoint(x:32,y:32),endRadius:32,options:[])
+            }
+        }
     }
     private func makeRunner(_ selected:RunHero) {
         runner.removeFromParentNode();runner=SCNNode()
@@ -311,7 +348,7 @@ struct TempleRunSceneView: UIViewRepresentable {
         let ids=Set(visible.map(\.id));for id in Array(sections.keys) where !ids.contains(id) { sections[id]?.removeFromParentNode();sections.removeValue(forKey:id) }
         var wanted=Set<Int>()
         for item in game.state.coins where item.distance>game.state.distance-2 && item.distance<game.state.distance+70 && !game.state.processed.contains(item.id) {
-            wanted.insert(item.id);if objects[item.id]==nil { let node=coin(item,game:game);world.addChildNode(node);objects[item.id]=node };objects[item.id]?.eulerAngles.y = -Float(game.trackPoint(at:item.distance).1)+Float(sin(time*2)*0.15)
+            wanted.insert(item.id);if objects[item.id]==nil { let node=coin(item,game:game);world.addChildNode(node);objects[item.id]=node };objects[item.id]?.eulerAngles.y = -Float(game.trackPoint(at:item.distance).1)+Float(time*3.2+Double(item.id%15)*0.08)
         }
         for item in game.state.pickups where item.distance>game.state.distance-2 && item.distance<game.state.distance+70 && !game.state.processed.contains(item.id) {
             wanted.insert(item.id);if objects[item.id]==nil { let node=pickup(item,game:game);world.addChildNode(node);objects[item.id]=node };objects[item.id]?.position.y=Float(item.height ?? 1.5)+Float(sin(time*3)*0.07)
@@ -336,6 +373,8 @@ struct TempleRunSceneView: UIViewRepresentable {
         }
         let yaw=game.state.cameraHeading
         camera.position=SCNVector3(Float(p.x-sin(yaw)*6),3.5,Float(p.z+cos(yaw)*6))
-        camera.look(at:SCNVector3(Float(p.x+sin(yaw)*8),-0.07,Float(p.z-cos(yaw)*8)))
+        // Use the world's vertical axis. The one-argument look(at:) reuses the
+        // camera's current up vector, accumulating roll on consecutive turns.
+        camera.look(at:SCNVector3(Float(p.x+sin(yaw)*8),-0.07,Float(p.z-cos(yaw)*8)),up:SCNVector3(0,1,0),localFront:SCNVector3(0,0,-1))
     }
 }

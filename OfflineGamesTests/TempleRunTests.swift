@@ -40,6 +40,55 @@ struct TempleRunTests {
         print(String(format:"RUNNER_FRAME_CPU_MEAN_MS %.3f",mean))
         #expect(mean.isFinite)
     }
+    @Test func cameraKeepsTheHorizonLevelAcrossSixteenConsecutiveTurns() {
+        let game=game(),world=TempleWorld()
+        var segments:[RunSegment]=[],start=RunPoint(x:0,z:0),heading=0.0
+        for index in 0..<18 {
+            let turn:RunTurn=index<8 ? .right : .left
+            let piece=RunSegment(id:index+1,start:start,distance:Double(index)*60,length:60,heading:heading,turn:turn)
+            segments.append(piece);start=piece.point(piece.end);heading += Double(turn.rawValue) * .pi/2
+        }
+        game.state.segments=segments;game.state.power = .boost;game.state.powerTime=100
+        var maximumRoll=Float(0),minimumUp=Float(1)
+        for frame in 0..<2300 {
+            game.tick(1.0/60);world.update(game,time:Double(frame)/60)
+            maximumRoll=max(maximumRoll,abs(world.camera.simdWorldTransform.columns.0.y))
+            minimumUp=min(minimumUp,world.camera.simdWorldTransform.columns.1.y)
+        }
+        #expect(game.state.phase == .running);#expect((game.state.turnsMade ?? 0)>=16)
+        #expect(maximumRoll<0.001);#expect(minimumUp>0.95)
+    }
+    @Test func upgradedCoinsRenderGoldRedAndBlueForTheirFaceValues() throws {
+        let game=game();game.profile.upgrades["coinValue"]=5;game.state.distance=2100
+        game.state.segments=[.init(id:1,start:.init(x:0,z:0),distance:2000,length:240,heading:0,turn:.right)]
+        let ids=[100,102,103]
+        game.state.coins=ids.enumerated().map { .init(id:$0.element,distance:2101+Double($0.offset),lane:0,height:0.5) }
+        let world=TempleWorld();world.update(game,time:0)
+        let scene=SCNScene();scene.background.contents=UIColor(white:0.1,alpha:1)
+        for (index,id) in ids.enumerated() {
+            let coin=try #require(world.scene.rootNode.childNode(withName:"run.coin.\(id)",recursively:true)).clone()
+            coin.scale=SCNVector3(0.2,0.2,0.2);coin.position=SCNVector3(Float(index-1)*2,0,0);coin.eulerAngles=SCNVector3Zero
+            scene.rootNode.addChildNode(coin)
+        }
+        let camera=SCNNode();camera.camera=SCNCamera();camera.camera?.usesOrthographicProjection=true
+        camera.camera?.orthographicScale=1;camera.position=SCNVector3(0,0,8);scene.rootNode.addChildNode(camera)
+        let renderer=SCNRenderer(device:nil,options:nil);renderer.scene=scene;renderer.pointOfView=camera;renderer.autoenablesDefaultLighting=true
+        let image=try #require(renderer.snapshot(atTime:0,with:CGSize(width:600,height:200),antialiasingMode:.multisampling4X).cgImage)
+        let context=try #require(CGContext(data:nil,width:600,height:200,bitsPerComponent:8,bytesPerRow:2400,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+        context.draw(image,in:CGRect(x:0,y:0,width:600,height:200))
+        let bytes=try #require(context.data).assumingMemoryBound(to:UInt8.self)
+        var channels=Array(repeating:[0.0,0.0,0.0],count:3),counts=[0,0,0]
+        for y in 0..<200 { for x in 0..<600 {
+            let offset=(y*600+x)*4,r=Double(bytes[offset]),g=Double(bytes[offset+1]),b=Double(bytes[offset+2])
+            if max(r,g,b)-min(r,g,b)>40,max(r,g,b)>60 {
+                let column=x/200;channels[column][0] += r;channels[column][1] += g;channels[column][2] += b;counts[column] += 1
+            }
+        } }
+        #expect(counts.allSatisfy { $0>100 })
+        #expect(channels[0][1]>channels[0][0]*0.65);#expect(channels[0][2]<channels[0][0]*0.5)
+        #expect(channels[1][0]>channels[1][2]*1.4)
+        #expect(channels[2][2]>channels[2][0]*1.4)
+    }
     @Test func swipeFiresOnMovementAndNeverRepeatsOnRelease() {
         var input=RunSwipeTracker(start:CGPoint(x:100,y:100))
         #expect(input.move(to:CGPoint(x:100,y:88),width:375)==nil)

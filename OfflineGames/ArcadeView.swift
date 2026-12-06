@@ -60,102 +60,91 @@ struct ArcadeView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    HStack {
-                        Label("飞行模式，快乐在线", systemImage: "airplane")
-                            .font(.caption.weight(.semibold)).foregroundStyle(ArcadeStyle.green)
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            .background(ArcadeStyle.green.opacity(0.09), in: Capsule())
-                        Spacer()
-                        Button { haptics.toggle() } label: {
-                            Image(systemName: haptics ? "iphone.radiowaves.left.and.right" : "iphone.slash")
-                                .font(.title3).foregroundStyle(ArcadeStyle.ink)
-                                .frame(width: 44, height: 44).background(.white, in: Circle())
+            GeometryReader { geometry in
+                let landscape=geometry.size.width>geometry.size.height
+                let columns=Array(repeating:GridItem(.flexible(),spacing:16),count:landscape || geometry.size.width>=600 ? 4 : 3)
+                ScrollView {
+                    VStack(spacing:landscape ? 12 : 22) {
+                        HStack(alignment:.center) {
+                            VStack(alignment:.leading,spacing:5) {
+                                Text("口袋游乐场").font(.system(size:landscape ? 26 : 32,weight:.heavy,design:.rounded))
+                                Text("把无聊留在地面。").font(landscape ? .caption : .subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button { haptics.toggle() } label: {
+                                Image(systemName:haptics ? "iphone.radiowaves.left.and.right" : "iphone.slash")
+                                    .font(.title3).foregroundStyle(ArcadeStyle.ink)
+                                    .frame(width:44,height:44).background(.white,in:Circle())
+                            }
+                            .accessibilityLabel(haptics ? "关闭震动" : "开启震动")
+                            .accessibilityIdentifier("arcade.haptics")
                         }
-                        .accessibilityLabel(haptics ? "关闭震动" : "开启震动")
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("口袋游乐场").font(.system(size: 36, weight: .heavy, design: .rounded))
-                        Text("把无聊留在地面。")
-                            .font(.title3).foregroundStyle(.secondary)
-                    }
-                    HStack(spacing: 16) {
-                        Label("完全离线", systemImage: "wifi.slash")
-                        Label("自动存档", systemImage: "checkmark.circle")
-                        Label("随时开玩", systemImage: "play.fill")
-                    }.font(.caption).foregroundStyle(.secondary).padding(.vertical, 4)
-
-                    NavigationLink { SudokuView(game: sudoku) } label: {
-                        gameCard(title: "数独", subtitle: "一格一格，找回专注", tag: "逻辑 · 3 种难度", color: ArcadeStyle.purple,
-                                 status: sudoku.hasProgress ? "继续上次挑战" : "开始挑战", illustration: .sudoku)
-                    }.accessibilityIdentifier("game.sudoku")
-                    NavigationLink { MilitaryView(game: military) } label: {
-                        gameCard(title: "四国军棋", subtitle: "与 AI 并肩，运筹帷幄", tag: "策略 · 双人组队", color: ArcadeStyle.green,
-                                 status: military.state.phase == .playing ? "继续对局" : "进入战场", illustration: .military)
-                    }.accessibilityIdentifier("game.military")
-                    NavigationLink { TetrisView(game: tetris) } label: {
-                        gameCard(title: "俄罗斯方块", subtitle: "旋转、落下、再来一局", tag: "街机 · 无限挑战", color: ArcadeStyle.orange,
-                                 status: "最高分 \(tetris.highScore)", illustration: .tetris)
-                    }.accessibilityIdentifier("game.tetris")
-                    NavigationLink { DoudizhuView(game: doudizhu) } label: {
-                        gameCard(title: "斗地主", subtitle: "叫地主，和 AI 斗智斗勇", tag: "扑克 · 三人对局", color: ArcadeStyle.orange,
-                                 status: "累计积分 \(doudizhu.points)", illustration: .poker)
-                    }.accessibilityIdentifier("game.doudizhu")
-                    NavigationLink { SpiderView(game: spider) } label: {
-                        gameCard(title: "蜘蛛纸牌", subtitle: "熟悉的纸牌，安静的乐趣", tag: "经典 · 三种花色难度", color: ArcadeStyle.green,
-                                 status: "\(spider.state.mode.name) · \(spider.state.completed.count) / 8 组", illustration: .spider)
-                    }.accessibilityIdentifier("game.spider")
-                    NavigationLink { KlondikeView(game: klondike) } label: {
-                        gameCard(title: "纸牌", subtitle: "那片熟悉的绿色桌面", tag: "Windows XP · 经典接龙", color: ArcadeStyle.green,
-                                 status: "得分 \(klondike.state.score)", illustration: .solitaire)
-                    }.accessibilityIdentifier("game.klondike")
-
-                    NavigationLink { TripleTownView(game: town) } label: {
-                        gameCard(title: "Triple Town", subtitle: "三个相邻，长成一座城", tag: "三重镇 · 经典合成", color: ArcadeStyle.green,
-                                 status: town.state.position.turns > 0 ? "继续建设 · \(town.state.position.score.formatted()) 分" : "开始建设", illustration: .town)
-                    }.accessibilityIdentifier("game.town")
-
-                    NavigationLink { TempleRunView(game: runner) } label: {
-                        gameCard(title: "神庙逃亡", subtitle: "夺走神像，逃离丛林", tag: "Temple Run · 初代跑酷", color: ArcadeStyle.orange,
-                                 status: "最高 \(runner.profile.bestScore.formatted()) 分", illustration: .runner)
-                    }.accessibilityIdentifier("game.runner")
-
-                    HStack {
-                        Image(systemName: "cloud.sun")
-                        Text("没有网络，也有好时光。")
-                    }.font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 8)
-                }.padding(22).frame(maxWidth: 650).frame(maxWidth: .infinity)
+                        if !landscape {
+                            HStack(spacing:16) {
+                                Label("完全离线",systemImage:"wifi.slash")
+                                Label("自动存档",systemImage:"checkmark.circle")
+                                Label("随时开玩",systemImage:"play.fill")
+                            }.font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.leading)
+                        }
+                        LazyVGrid(columns:columns,alignment:.center,spacing:landscape ? 10 : 18) {
+                            NavigationLink { SudokuView(game: sudoku) } label: {
+                                gameTile(title:"数独",color:ArcadeStyle.purple,status:sudoku.hasProgress ? "继续上次挑战" : "开始挑战",illustration:.sudoku,compact:landscape)
+                            }.accessibilityIdentifier("game.sudoku")
+                            NavigationLink { MilitaryView(game: military) } label: {
+                                gameTile(title:"四国军棋",color:ArcadeStyle.green,status:military.state.phase == .playing ? "继续对局" : "进入战场",illustration:.military,compact:landscape)
+                            }.accessibilityIdentifier("game.military")
+                            NavigationLink { TetrisView(game: tetris) } label: {
+                                gameTile(title:"俄罗斯方块",color:ArcadeStyle.orange,status:"最高分 \(tetris.highScore)",illustration:.tetris,compact:landscape)
+                            }.accessibilityIdentifier("game.tetris")
+                            NavigationLink { DoudizhuView(game: doudizhu) } label: {
+                                gameTile(title:"斗地主",color:ArcadeStyle.orange,status:"累计积分 \(doudizhu.points)",illustration:.poker,compact:landscape)
+                            }.accessibilityIdentifier("game.doudizhu")
+                            NavigationLink { SpiderView(game: spider) } label: {
+                                gameTile(title:"蜘蛛纸牌",color:ArcadeStyle.green,status:"\(spider.state.mode.name) · \(spider.state.completed.count) / 8 组",illustration:.spider,compact:landscape)
+                            }.accessibilityIdentifier("game.spider")
+                            NavigationLink { KlondikeView(game: klondike) } label: {
+                                gameTile(title:"纸牌",color:ArcadeStyle.green,status:"得分 \(klondike.state.score)",illustration:.solitaire,compact:landscape)
+                            }.accessibilityIdentifier("game.klondike")
+                            NavigationLink { TripleTownView(game: town) } label: {
+                                gameTile(title:"Triple Town",color:ArcadeStyle.green,status:town.state.position.turns > 0 ? "继续建设 · \(town.state.position.score.formatted()) 分" : "开始建设",illustration:.town,compact:landscape)
+                            }.accessibilityIdentifier("game.town")
+                            NavigationLink { TempleRunView(game: runner) } label: {
+                                gameTile(title:"神庙逃亡",color:ArcadeStyle.orange,status:"最高 \(runner.profile.bestScore.formatted()) 分",illustration:.runner,compact:landscape)
+                            }.accessibilityIdentifier("game.runner")
+                        }.buttonStyle(.plain).accessibilityElement(children:.contain).accessibilityIdentifier("arcade.grid")
+                        if !landscape {
+                            Label("没有网络，也有好时光。",systemImage:"cloud.sun")
+                                .font(.footnote).foregroundStyle(.secondary).padding(.top,4)
+                        }
+                    }.padding(.horizontal,20).padding(.vertical,landscape ? 12 : 22)
+                        .frame(maxWidth:760).frame(maxWidth:.infinity)
+                }
+                .background(ArcadeStyle.background.ignoresSafeArea())
+                .foregroundStyle(ArcadeStyle.ink)
             }
-            .background(ArcadeStyle.background.ignoresSafeArea())
-            .foregroundStyle(ArcadeStyle.ink)
-            .navigationTitle("大厅")
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("大厅").toolbar(.hidden,for:.navigationBar)
         }
         .tint(ArcadeStyle.purple)
         .preferredColorScheme(.light)
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { sudoku.save(); tetris.pause(); military.save(); doudizhu.paused = true; doudizhu.save(); spider.save(); klondike.save(); town.save(); runner.pause() }
+        .onChange(of:scenePhase) { _,phase in
+            if phase != .active { sudoku.save();tetris.pause();military.save();doudizhu.paused=true;doudizhu.save();spider.save();klondike.save();town.save();runner.pause() }
         }
     }
 
-    private func gameCard(title: String, subtitle: String, tag: String, color: Color, status: String, illustration: CardArt.Kind) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(tag).font(.caption.weight(.medium)).foregroundStyle(color)
-                Text(title).font(.system(size: 25, weight: .bold, design: .rounded)).foregroundStyle(ArcadeStyle.ink)
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
-                HStack(spacing: 6) {
-                    Text(status).font(.caption.weight(.semibold))
-                    Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
-                }.foregroundStyle(color).padding(.top, 6)
-            }
-            Spacer(minLength: 0)
-            CardArt(kind: illustration, color: color).frame(width: 92, height: 108)
-        }
-        .padding(22).frame(maxWidth: .infinity, minHeight: 176, alignment: .leading)
-        .background(.white, in: RoundedRectangle(cornerRadius: 24))
-        .overlay(RoundedRectangle(cornerRadius: 24).stroke(color.opacity(0.1), lineWidth: 1))
+    private func gameTile(title:String,color:Color,status:String,illustration:CardArt.Kind,compact:Bool)->some View {
+        let size:CGFloat=compact ? 60 : 72
+        return VStack(spacing:9) {
+            CardArt(kind:illustration,color:color).frame(width:92,height:108)
+                .scaleEffect(size/112).frame(width:size,height:size)
+                .background(LinearGradient(colors:[.white,color.opacity(0.18)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:17,style:.continuous))
+                .clipShape(RoundedRectangle(cornerRadius:17,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:17,style:.continuous).stroke(.white.opacity(0.85),lineWidth:1))
+                .shadow(color:color.opacity(0.12),radius:5,x:0,y:3)
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(ArcadeStyle.ink)
+                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
+                .frame(maxWidth:.infinity,minHeight:20)
+        }.frame(maxWidth:.infinity,minHeight:compact ? 99 : 116).contentShape(Rectangle())
+            .accessibilityElement(children:.ignore).accessibilityLabel(title).accessibilityHint(status)
     }
 }
 
@@ -166,7 +155,6 @@ struct CardArt: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 20).fill(color.opacity(0.07)).rotationEffect(.degrees(8))
             switch kind {
             case .sudoku:
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
@@ -193,7 +181,7 @@ struct CardArt: View {
                 }.padding(12)
             case .poker:
                 ZStack {
-                    CardFace(card: .init(id: 0, rank: 17, suit: 1)).frame(width: 46, height: 65).rotationEffect(.degrees(-14)).offset(x: -12, y: -5)
+                    CardFace(card: .init(id: 0, rank: 13, suit: 1)).frame(width: 46, height: 65).rotationEffect(.degrees(-14)).offset(x: -12, y: -5)
                     CardFace(card: .init(id: 1, rank: 14, suit: 0)).frame(width: 46, height: 65).rotationEffect(.degrees(10)).offset(x: 13, y: 8)
                 }
             case .runner:
@@ -209,7 +197,7 @@ struct CardArt: View {
                     XPCardView(card: .init(id: 1, rank: kind == .spider ? 13 : 1, suit: 0)).frame(width: 42, height: 61).rotationEffect(.degrees(10)).offset(x: 13, y: 8)
                 }
             }
-        }.foregroundStyle(color).rotationEffect(.degrees(-6))
+        }.foregroundStyle(color)
         .accessibilityHidden(true)
     }
 }
