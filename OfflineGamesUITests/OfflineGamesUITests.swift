@@ -2,6 +2,39 @@ import XCTest
 
 final class OfflineGamesUITests: XCTestCase {
     @MainActor
+    func testTowerConfirmReplacementUpdatesCityAndSurvivesRelaunch() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        var lots:[Any]=Array(repeating:NSNull(),count:25)
+        lots[12]=["kind":"blue","floors":10,"residents":100,"roof":true]; lots[13]=["kind":"red","floors":12,"residents":55,"roof":false]
+        let seed:[String:Any]=["city":["lots":lots],"bestHeight":12,"bestResidents":100,"pending":["kind":"red","floors":20,"residents":195,"roof":true]]
+        let app=launchApp(towerFixture:String(decoding:try JSONSerialization.data(withJSONObject:seed),as:UTF8.self));openGame(app,identifier:"game.tower")
+        app.buttons["tower.resume"].tap();XCTAssertFalse(app.buttons["tower.lot.0"].isEnabled);app.buttons["tower.lot.13"].tap()
+        let confirm=app.buttons["替换"];XCTAssertTrue(confirm.waitForExistence(timeout:4));confirm.tap()
+        let population=app.staticTexts["tower.population"]
+        let updated=expectation(for:NSPredicate(format:"label CONTAINS %@","295"),evaluatedWith:population)
+        wait(for:[updated],timeout:4);attach(app,name:"Tower populated city")
+        app.launchEnvironment.removeValue(forKey:"OFFLINE_GAMES_UI_TEST_TOWER_STATE");app.terminate();app.launch();openGame(app,identifier:"game.tower");app.buttons["tower.city"].tap()
+        XCTAssertTrue(app.staticTexts["tower.population"].label.contains("295"));XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(app.buttons["tower.lot.0"].isHittable)
+    }
+
+    @MainActor
+    func testTowerQuickDropPauseRestoreAndCityConstruction() throws {
+        let app=launchApp();openGame(app,identifier:"game.tower")
+        app.buttons["tower.quick"].tap();let stage=app.descendants(matching:.any)["tower.stage"]
+        XCTAssertTrue(stage.waitForExistence(timeout:8));stage.tap()
+        let height=app.descendants(matching:.any).matching(identifier:"tower.height").firstMatch
+        let landed=expectation(for:NSPredicate(format:"label CONTAINS '1 层'"),evaluatedWith:height);wait(for:[landed],timeout:4)
+        attach(app,name:"Tower crane and first floor")
+        app.buttons["tower.pause"].tap();XCTAssertTrue(app.buttons["tower.continue"].exists)
+        app.terminate();app.launch();openGame(app,identifier:"game.tower");app.buttons["tower.resume"].tap()
+        XCTAssertTrue(height.label.contains("1 层"));app.buttons["tower.pause"].tap();app.buttons["放弃这一栋"].tap();XCTAssertTrue(app.buttons["确认放弃"].waitForExistence(timeout:4));app.buttons["确认放弃"].tap()
+        app.buttons["tower.city"].tap();XCTAssertTrue(app.buttons["tower.build.blue"].isHittable);XCTAssertFalse(app.buttons["tower.build.gold"].isEnabled)
+        attach(app,name:"Tower city lots")
+        app.buttons["tower.build.blue"].tap();XCTAssertTrue(stage.waitForExistence(timeout:5))
+    }
+
+    @MainActor
     func testEndgameHintReplyUndoAndLibrary() throws {
         let app=launchApp();openGame(app,identifier:"game.endgame")
         app.buttons["endgame.hint"].tap()
@@ -49,9 +82,10 @@ final class OfflineGamesUITests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         XCUIDevice.shared.orientation = .portrait
         let app=launchApp()
-        let identifiers=["sudoku","military","tetris","doudizhu","spider","klondike","town","runner","endgame","hop"]
+        let identifiers=["sudoku","military","tetris","doudizhu","spider","klondike","town","runner","endgame","hop","tower"]
         XCTAssertTrue(app.buttons["game.runner"].waitForExistence(timeout:10))
         for name in identifiers { XCTAssertTrue(app.buttons["game."+name].isHittable,name) }
+        XCTAssertEqual(app.buttons["game.town"].label,"三重镇")
         let first=app.buttons["game.sudoku"].frame
         XCTAssertLessThan(first.width,150);XCTAssertLessThan(first.height,150)
         XCTAssertEqual(first.midY,app.buttons["game.tetris"].frame.midY,accuracy:3)
@@ -64,7 +98,8 @@ final class OfflineGamesUITests: XCTestCase {
         for name in identifiers { XCTAssertTrue(app.buttons["game."+name].isHittable,name) }
         XCTAssertEqual(app.buttons["game.sudoku"].frame.midY,app.buttons["game.doudizhu"].frame.midY,accuracy:3)
         XCTAssertEqual(app.buttons["game.spider"].frame.midY,app.buttons["game.sudoku"].frame.midY,accuracy:3)
-        XCTAssertGreaterThan(app.buttons["game.klondike"].frame.midY,app.buttons["game.sudoku"].frame.midY)
+        XCTAssertEqual(app.buttons["game.klondike"].frame.midY,app.buttons["game.sudoku"].frame.midY,accuracy:3)
+        XCTAssertGreaterThan(app.buttons["game.town"].frame.midY,app.buttons["game.sudoku"].frame.midY)
         attach(app,name:"Compact game lobby landscape")
         app.buttons["game.runner"].tap()
         XCTAssertTrue(app.buttons["runner.start"].waitForExistence(timeout:10))
@@ -489,6 +524,22 @@ final class OfflineGamesUITests: XCTestCase {
     }
 
     @MainActor
+    func testTrappedBearsBuildAtTheLastPlacedBearsHome() throws {
+        var root=try JSONSerialization.jsonObject(with:Data(townFixture().utf8)) as! [String:Any]
+        var position=root["position"] as! [String:Any]
+        var board:[Any]=(0..<36).map { ["kind":"rock","id":$0+1,"superObject":false] as [String:Any] }
+        for i in [0,6,7] { board[i]=NSNull() }
+        for (i,id) in [(8,43),(9,41),(10,42)] { board[i]=["kind":"bear","id":id,"superObject":false,"bearPlacement":["order":id,"cell":i==8 ? 6 : i]] as [String:Any] }
+        position["board"]=board;position["serial"]=43;position["current"]="grass";root["position"]=position
+        let app=launchApp(townFixture:String(decoding:try JSONSerialization.data(withJSONObject:root),as:UTF8.self))
+        XCTAssertEqual(app.buttons["game.town"].label,"三重镇");openGame(app,identifier:"game.town");app.buttons["town.cell.7"].tap()
+        let church=app.buttons["town.cell.6"]
+        let built=expectation(for:NSPredicate(format:"value == 'church'"),evaluatedWith:church);wait(for:[built],timeout:4)
+        XCTAssertEqual(app.buttons["town.cell.8"].value as? String,"empty");app.buttons["town.undo"].tap()
+        XCTAssertEqual(church.value as? String,"empty");XCTAssertEqual(app.buttons["town.cell.8"].value as? String,"bear")
+    }
+
+    @MainActor
     func testTripleTownMergeStoreUndoAndRestore() throws {
         let app = launchApp(townFixture: try townFixture())
         openGame(app, identifier: "game.town")
@@ -726,13 +777,14 @@ final class OfflineGamesUITests: XCTestCase {
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 
-    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil, doudizhuFixture: String? = nil, effectPreview: Bool = false, klondikeFixture: String? = nil, militaryFreezeAI: Bool = false, tetrisFixture: String? = nil, townFixture: String? = nil, runnerFixture: String? = nil, runnerFreeze: Bool = false, runnerButtons: Bool = true) -> XCUIApplication {
+    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil, doudizhuFixture: String? = nil, effectPreview: Bool = false, klondikeFixture: String? = nil, militaryFreezeAI: Bool = false, tetrisFixture: String? = nil, townFixture: String? = nil, runnerFixture: String? = nil, runnerFreeze: Bool = false, runnerButtons: Bool = true, towerFixture:String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_STORAGE"] = "OfflineGamesUITests.\(UUID().uuidString)"
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_MILITARY_STATE"] = militaryFixture
         if militaryFreezeAI { app.launchEnvironment["OFFLINE_GAMES_UI_TEST_MILITARY_FREEZE_AI"] = "1" }
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_RUNNER_STATE"] = runnerFixture
         if runnerFreeze { app.launchEnvironment["OFFLINE_GAMES_UI_TEST_RUNNER_FREEZE"] = "1"; if runnerButtons { app.launchEnvironment["OFFLINE_GAMES_UI_TEST_RUNNER_BUTTONS"] = "1" } }
+        app.launchEnvironment["OFFLINE_GAMES_UI_TEST_TOWER_STATE"] = towerFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_TOWN_STATE"] = townFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_TETRIS_STATE"] = tetrisFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_SPIDER_STATE"] = spiderFixture

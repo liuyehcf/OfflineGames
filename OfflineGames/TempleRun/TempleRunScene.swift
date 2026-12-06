@@ -6,18 +6,17 @@ struct TempleRunSceneView: UIViewRepresentable {
     @ObservedObject var game: TempleRunGame
     func makeCoordinator() -> Coordinator { Coordinator(game:game) }
     func makeUIView(context:Context) -> SCNView {
-        let view=SCNView(frame:.zero)
+        let view=RunSurface(frame:.zero)
         view.scene=context.coordinator.world.scene;view.pointOfView=context.coordinator.world.camera
-        view.backgroundColor = .black;view.antialiasingMode = .multisampling4X
-        view.preferredFramesPerSecond=60;view.isPlaying=true;view.rendersContinuously=true
+        view.backgroundColor = .black;view.antialiasingMode = view.device?.supportsTextureSampleCount(2) == true ? .multisampling2X : .none
+        view.preferredFramesPerSecond=ProcessInfo.processInfo.isLowPowerModeEnabled ? 30 : 60
         view.isAccessibilityElement=false
+        context.coordinator.world.renderView=view
         context.coordinator.start(view);return view
     }
     func updateUIView(_ view:SCNView,context:Context) {
         context.coordinator.game=game
-        if game.state.phase != .running && game.state.phase != .ready { context.coordinator.world.update(game,time:CACurrentMediaTime()) }
-        view.isPlaying=game.state.phase != .paused && game.state.phase != .dead
-        view.rendersContinuously=view.isPlaying
+        context.coordinator.refresh(view)
     }
     static func dismantleUIView(_ view:SCNView,coordinator:Coordinator) { coordinator.stop() }
     @MainActor final class Coordinator: NSObject {
@@ -34,17 +33,32 @@ struct TempleRunSceneView: UIViewRepresentable {
         private var lastPhase:RunPhase = .ready
         private var lastOrientation:UIInterfaceOrientation = .unknown
         init(game:TempleRunGame) { self.game=game }
+        private var displayedPhase:RunPhase?, displayedHero:RunHero?, displayedSession:UUID?
         func start(_ view:SCNView) {
             self.view=view
             let link=CADisplayLink(target:self,selector:#selector(frame(_:)))
-            link.preferredFrameRateRange=CAFrameRateRange(minimum:30,maximum:60,preferred:60)
+            let fps=Float(view.preferredFramesPerSecond)
+            link.preferredFrameRateRange=CAFrameRateRange(minimum:30,maximum:fps,preferred:fps)
             link.add(to:.main,forMode:.common);self.link=link
-            world.update(game,time:0)
+            refresh(view)
+        }
+        func refresh(_ view:SCNView) {
+            let phase=game.state.phase
+            guard phase != displayedPhase || game.profile.hero != displayedHero || game.state.session != displayedSession else { return }
+            displayedPhase=phase;displayedHero=game.profile.hero;displayedSession=game.state.session
+            let active=phase == .running
+            link?.isPaused = !active;lastTime=0;tilt.reset()
+            if !active { motion.stopDeviceMotionUpdates() }
+            world.update(game,time:CACurrentMediaTime());view.isPlaying=active;view.rendersContinuously=active
+            if !active { view.setNeedsDisplay() }
         }
         func stop() { link?.invalidate();link=nil;motion.stopDeviceMotionUpdates() }
         @objc private func frame(_ link:CADisplayLink) {
-            let delta=lastTime == 0 ? 1.0/60 : link.timestamp-lastTime;lastTime=link.timestamp
-            let orientation=view?.window?.windowScene?.interfaceOrientation ?? .portrait
+            guard let view,game.state.phase == .running else { if let view { refresh(view) };return }
+            let elapsed=lastTime == 0 ? 1.0/Double(view.preferredFramesPerSecond) : link.timestamp-lastTime
+            lastTime=link.timestamp;(view as? RunSurface)?.observeFrame(elapsed)
+            let delta=RunRenderBudget.simulationDelta(elapsed)
+            let orientation=view.window?.windowScene?.interfaceOrientation ?? .portrait
             if lastPhase != game.state.phase || lastOrientation != orientation { tilt.reset() }
             if game.state.phase == .running,game.preferTilt,motion.isDeviceMotionAvailable {
                 if !motion.isDeviceMotionActive { motion.deviceMotionUpdateInterval=1.0/60;motion.startDeviceMotionUpdates() }
@@ -59,7 +73,7 @@ struct TempleRunSceneView: UIViewRepresentable {
             #else
             game.tick(delta)
             #endif
-            if game.state.phase == .running || game.state.phase == .ready { world.update(game,time:link.timestamp) }
+            if game.state.phase == .running { world.update(game,time:link.timestamp) } else { refresh(view) }
         }
     }
 }
@@ -71,6 +85,9 @@ struct TempleRunSceneView: UIViewRepresentable {
     private var runner=SCNNode()
     private var runnerAsset:RunGLBAsset?
     private var monkeys:[(SCNNode,RunGLBAsset)]=[]
+    weak var renderView:SCNView?
+    private var staged: (id:Int,node:SCNNode)?
+    private var lastStageCheck = -1000.0
     private var sections:[Int:SCNNode]=[:]
     private var objects:[Int:SCNNode]=[:]
     // Detached prototypes share immutable meshes/materials with their clones.
@@ -177,37 +194,43 @@ struct TempleRunSceneView: UIViewRepresentable {
         let start=segment.distance == 0 ? 0.0 : 3.0,end=max(start,segment.length-3)
         func straight(_ from:Double,_ to:Double) {
             var offset=from
+            let names=["straight_a","straight_b","straight_c","straight_d","straight_e"]
             while offset < to-0.01 {
-                let length=min(6,to-offset),center=offset+length/2
-                let name=["straight_a","straight_b","straight_c","straight_d","straight_e"][Int(offset/6)%5]
-                if let road=part(base,name,image:wallImage,floor:1.66) {
-                    road.scale.z=Float(length/6);road.position.z = -Float(center);root.addChildNode(road)
+                let variant=Int(offset/6)%names.count, count=min(3,Int((to-offset)/6))
+                if count>=2 {
+                    let key="road.\(variant).\(count)"
+                    if prototypes[key] == nil {
+                        let group=SCNNode()
+                        for i in 0..<count {
+                            if let road=part(base,names[(variant+i)%names.count],image:wallImage,floor:1.66) {
+                                road.position.z = -Float(i*6+3);group.addChildNode(road)
+                            }
+                        }
+                        prototypes[key]=RunStaticMesh.batch(group)
+                    }
+                    if let strip=prototypes[key]?.clone() { strip.position.z = -Float(offset);root.addChildNode(strip) }
+                    offset += Double(count)*6
+                } else {
+                    let length=min(6,to-offset)
+                    if let road=part(base,names[variant],image:wallImage,floor:1.66) {
+                        road.scale.z=Float(length/6);road.position.z = -Float(offset+length/2);root.addChildNode(road)
+                    }
+                    offset += length
                 }
-                offset += length
             }
         }
         var cursor=start
         let hazards=game.state.hazards.filter { $0.distance>=segment.distance+start && $0.distance<segment.distance+end }.sorted { $0.distance<$1.distance }
         for item in hazards {
-            let local=item.distance-segment.distance
-            straight(cursor,max(cursor,local-3))
-            let name:String
-            switch item.kind {
-            case .smallRoot:name=item.lane<0 ? "stumble_b" : "stumble_a"
-            case .largeRoot:name="jump_over_a"
-            case .gate:name="slide_under_a"
-            case .fire:name="jump_or_slide_a"
-            case .gap:name="gap_small_a"
-            case .brokenPath:name=item.lane == 0 ? "gap_small_a" : item.lane>0 ? "ledge_left_b" : "ledge_right_a"
+            let first=item.tileStart-segment.distance
+            straight(cursor,max(cursor,first))
+            for i in 0..<item.tileCount {
+                if let art=trackArt(item.mesh) {
+                    art.position.z = -Float(first+Double(i)*6);root.addChildNode(art)
+                    if item.kind == .fire { addFire(to:art) }
+                }
             }
-            if let art=trackArt(name) {
-                art.position.z = -Float(local-3);root.addChildNode(art)
-                if item.kind == .fire { addFire(to:art) }
-            }
-            cursor=max(cursor,local+6*(item.kind == .brokenPath ? 1.5 : 0.5))
-            if item.kind == .brokenPath,item.lane != 0,let extensionPiece=trackArt(name) {
-                extensionPiece.position.z = -Float(local+3);root.addChildNode(extensionPiece)
-            }
+            cursor=max(cursor,item.tileEnd-segment.distance)
         }
         straight(cursor,end)
         if let corner=trackArt(segment.junction == true ? "junction_a" : segment.turn == .left ? "turn_left_a" : "turn_right_a") {
@@ -222,16 +245,24 @@ struct TempleRunSceneView: UIViewRepresentable {
             }
         }
         for offset in stride(from:0.0,to:segment.length,by:18.0) {
-            for side in [-Float(1),Float(1)] {
-                if let cliff=part(scenery,"cliff\(Int(offset/18)%3 == 0 ? "" : String(Int(offset/18)%3+1))",image:treeImage,center:true) {
-                    cliff.scale=SCNVector3(1.8,1,1.8);cliff.position=SCNVector3(side*5,-7,-Float(offset+3));root.addChildNode(cliff)
+            let variant=Int(offset/18)%12, key="verge.\(variant)"
+            if prototypes[key] == nil {
+                let group=SCNNode()
+                for side in [-Float(1),Float(1)] {
+                    if let cliff=part(scenery,"cliff\(variant%3 == 0 ? "" : String(variant%3+1))",image:treeImage,center:true) {
+                        cliff.scale=SCNVector3(1.8,1,1.8);cliff.position=SCNVector3(side*5,-7,-3);group.addChildNode(cliff)
+                    }
+                    if let tree=part(scenery,"treeAlone\(variant%4 == 0 ? "" : String(variant%4+1))",image:treeImage,center:true) {
+                        tree.scale=SCNVector3(0.55,0.55,0.55);tree.position=SCNVector3(side*8,-1,-10);group.addChildNode(tree)
+                    }
+                    if let vegetation=part(scenery,"overgrowthTemple",image:treeImage,center:true) {
+                        vegetation.position=SCNVector3(side*4,-0.5,-3);vegetation.scale=SCNVector3(0.8,0.8,0.8);group.addChildNode(vegetation)
+                    }
                 }
-                if let tree=part(scenery,"treeAlone\(Int(offset/18)%4 == 0 ? "" : String(Int(offset/18)%4+1))",image:treeImage,center:true) {
-                    tree.scale=SCNVector3(0.55,0.55,0.55);tree.position=SCNVector3(side*8,-1,-Float(offset+10));root.addChildNode(tree)
-                }
-                if let vegetation=part(scenery,"overgrowthTemple",image:treeImage,center:true) {
-                    vegetation.position=SCNVector3(side*4,-0.5,-Float(offset+3));vegetation.scale=SCNVector3(0.8,0.8,0.8);root.addChildNode(vegetation)
-                }
+                prototypes[key]=RunStaticMesh.batch(group)
+            }
+            if let verge=prototypes[key]?.clone() {
+                verge.name="run.verge";verge.position.z = -Float(offset);root.addChildNode(verge)
             }
         }
         let water=box(60,0.1,CGFloat(segment.length+20),color:.darkGray,position:SCNVector3(0,-6,-Float(segment.length/2)))
@@ -345,7 +376,7 @@ struct TempleRunSceneView: UIViewRepresentable {
         SCNTransaction.begin();SCNTransaction.disableActions=true
         defer { SCNTransaction.commit() }
         if session != game.state.session {
-            session=game.state.session;trackRevision=game.state.trackRevision ?? 0;world.childNodes.forEach { $0.removeFromParentNode() };sections=[:];objects=[:]
+            session=game.state.session;trackRevision=game.state.trackRevision ?? 0;world.childNodes.forEach { $0.removeFromParentNode() };sections=[:];objects=[:];staged=nil;lastStageCheck = -1000
             for _ in monkeys.count..<3 {
                 if let asset=RunGLBAsset(name:"run_monkey") {
                     let root=SCNNode();asset.root.scale=SCNVector3(0.12,0.12,0.12);root.addChildNode(asset.root);scene.rootNode.addChildNode(root);monkeys.append((root,asset))
@@ -357,14 +388,32 @@ struct TempleRunSceneView: UIViewRepresentable {
         if rerouted {
             trackRevision=game.state.trackRevision ?? 0
             for segment in game.state.segments {
-                guard let node=sections[segment.id] else { continue }
+                guard let node=sections[segment.id] ?? (staged?.id == segment.id ? staged?.node : nil) else { continue }
                 node.position=SCNVector3(Float(segment.start.x),0,Float(segment.start.z));node.eulerAngles.y = -Float(segment.heading)
                 node.childNode(withName:"unusedExit",recursively:false)?.position.x = -Float(segment.turn.rawValue)*6
             }
         }
         if hero != game.profile.hero { hero=game.profile.hero;makeRunner(game.profile.hero) }
         let visible=game.state.segments.filter { $0.end > game.state.distance-20 && $0.distance < game.state.distance+75 }
-        for segment in visible where sections[segment.id]==nil { let node=section(segment,game:game);world.addChildNode(node);sections[segment.id]=node }
+        for segment in visible where sections[segment.id]==nil {
+            let node:SCNNode
+            if let ready=staged,ready.id==segment.id { node=ready.node;staged=nil }
+            else { node=section(segment,game:game) }
+            world.addChildNode(node);sections[segment.id]=node
+        }
+        // Prepare the next strip's immutable GPU resources outside the frame in
+        // which it first becomes visible. Keep at most one detached section.
+        if let view=renderView, staged == nil, game.state.distance-lastStageCheck >= 4 {
+            lastStageCheck=game.state.distance
+            if let next=game.state.segments.first(where:{ $0.distance >= game.state.distance+75 && $0.distance < game.state.distance+125 }) {
+                let node=section(next,game:game); staged=(next.id,node)
+                var seen=Set<ObjectIdentifier>(), resources:[SCNGeometry]=[]
+                node.enumerateChildNodes { part,_ in
+                    if let g=part.geometry,seen.insert(ObjectIdentifier(g)).inserted { resources.append(g) }
+                }
+                view.prepare(resources,completionHandler:nil)
+            }
+        }
         let ids=Set(visible.map(\.id));for id in Array(sections.keys) where !ids.contains(id) { sections[id]?.removeFromParentNode();sections.removeValue(forKey:id) }
         var wanted=Set<Int>()
         for item in game.state.coins where item.distance>game.state.distance-2 && item.distance<game.state.distance+70 && !game.state.processed.contains(item.id) {
@@ -376,7 +425,7 @@ struct TempleRunSceneView: UIViewRepresentable {
         for id in Array(objects.keys) where !wanted.contains(id) { objects[id]?.removeFromParentNode();objects.removeValue(forKey:id) }
         let (p,heading)=game.trackPoint(at:game.state.distance)
         runner.position=position(game,game.state.distance,game.state.lateral,Float(game.jumpHeight));runner.eulerAngles.y = -Float(game.state.turnTime == nil ? heading : game.state.cameraHeading)
-        runner.isHidden=game.state.phase == .dead;protection.isHidden = game.state.power != .boost && game.state.wingTime<=0
+        protection.isHidden = game.state.power != .boost && game.state.wingTime<=0
         runner.opacity=game.state.power == .shield ? 0.32 : 1
         if game.state.action == .jump { runnerAsset?.pose("Jump",time:game.state.actionTime*0.7,loop:false) }
         else if game.state.action == .slide {

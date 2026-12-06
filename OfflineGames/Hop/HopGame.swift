@@ -48,10 +48,16 @@ struct HopFlight: Equatable {
     var duration: Double { landing == .miss ? 0.75 : 0.5 }
 }
 
+struct HopArrival: Equatable {
+    let time: Double, previousCenter: HopPoint, gained: Int
+    static let duration = 0.36
+}
+
 final class HopGame: ObservableObject {
     @Published private(set) var state: HopState
     @Published private(set) var chargeStart: Double?
     @Published private(set) var flight: HopFlight?
+    @Published private(set) var arrival: HopArrival?
     @Published private(set) var message = "按住任意位置蓄力，松手跳向下一块平台。"
     private let defaults: UserDefaults
     var current: HopPad { state.pads[state.pads.count-3] }
@@ -62,11 +68,11 @@ final class HopGame: ObservableObject {
         else { state = .fresh(seed:.random(in:1...UInt64.max),best:0) }
     }
     func restart() {
-        flight = nil; chargeStart = nil; state = .fresh(seed:.random(in:1...UInt64.max),best:state.best)
+        arrival = nil; flight = nil; chargeStart = nil; state = .fresh(seed:.random(in:1...UInt64.max),best:state.best)
         message = "按住蓄力，松手起跳。"; save()
     }
-    func press(at now: Double) {
-        guard !state.over, chargeStart == nil, flight == nil else { return }; chargeStart = now
+    @discardableResult func press(at now: Double) -> Bool {
+        guard !state.over, chargeStart == nil, flight == nil else { return false }; chargeStart = now; return true
     }
     func release(at now: Double) {
         guard let start = chargeStart, !state.over, flight == nil else { return }; chargeStart = nil
@@ -78,6 +84,7 @@ final class HopGame: ObservableObject {
     }
     func land(_ f: HopFlight) {
         guard flight == f else { return }; flight = nil
+        let previous=(current.center+target.center)*0.5, score=state.score
         switch f.landing {
         case .miss: state.over = true; message = "落空了"; ArcadeStyle.feedback(.medium)
         case .same: state.standing = f.to; message = "还在原地，下一跳再蓄久一点。"
@@ -91,13 +98,15 @@ final class HopGame: ObservableObject {
             message = center ? "正中！连续 \(state.streak) 次 · +\(points)" : "站稳了 · +1"
             ArcadeStyle.feedback(center ? .medium : .light)
         }
+        if f.landing != .miss { arrival = .init(time:f.start+f.duration,previousCenter:previous,gained:state.score-score) }
         save()
     }
+    func finishArrival(_ a: HopArrival) { if arrival == a { arrival=nil } }
     func claimBonus(on id: Int) {
         guard current.id == id, !state.over, flight == nil, chargeStart == nil, !state.bonusClaimed, current.kind.bonus>0 else { return }
         let bonus = current.kind.bonus; state.score += bonus; state.best = max(state.score,state.best)
         state.bonusClaimed = true; message = "平台彩蛋 · +\(bonus)"; save(); ArcadeStyle.feedback()
     }
-    func interrupt() { flight = nil; chargeStart = nil; save() }
+    func interrupt() { arrival = nil; flight = nil; chargeStart = nil; save() }
     func save() { LocalSave.write(state,key:"hop.v1",defaults:defaults) }
 }

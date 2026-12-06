@@ -38,10 +38,17 @@ enum TownKind: String, Codable, CaseIterable {
     static let crystalCandidates: [TownKind] = [.grass, .bush, .tree, .rock, .tombstone, .hut, .church, .house, .cathedral, .mansion, .mountain, .castle, .chest, .floatingCastle]
 }
 
+struct TownBearPlacement: Codable, Equatable {
+    let order: Int
+    var cell: Int?
+}
+
 struct TownTile: Codable, Equatable {
     var kind: TownKind
     var id: Int
     var superObject = false
+    // Travels with a bear and its grave; absent in pre-existing saves.
+    var bearPlacement: TownBearPlacement?
     var value: Int { kind.points * (superObject ? 2 : 1) }
 }
 
@@ -153,6 +160,34 @@ enum TownRules {
         }
         return points
     }
+    static func mergeTrappedGraves(near killed: Set<Int>, board: inout [TownTile?], merges: inout [TownMerge]) -> Int {
+        // Decide against the same board for every group. Clearing one group's
+        // graves must not make an originally occupied home eligible for another.
+        let before = board
+        var visited: Set<Int> = [], groups: [(cells: [Int], latest: Int, order: Int)] = []
+        for cell in killed.sorted() where !visited.contains(cell) {
+            let cells = cluster(cell,kind:.tombstone,board:before)
+            visited.formUnion(cells)
+            guard cells.count >= TownKind.tombstone.matchCount,
+                  let latest = cells.compactMap({ i in before[i]?.bearPlacement.map { (i,$0.order) } }).max(by: { $0.1 < $1.1 }) else { continue }
+            groups.append((cells,latest.0,latest.1))
+        }
+        var anchors: [Int] = [], points = 0
+        for g in groups.sorted(by: { $0.order > $1.order }) {
+            guard let grave = before[g.latest] else { continue }
+            var anchor = g.latest
+            if let home = grave.bearPlacement?.cell, (1..<before.count).contains(home),
+               !anchors.contains(home), before[home] == nil || g.cells.contains(home) { anchor = home }
+            for i in g.cells { board[i] = nil }
+            let church = TownTile(kind:.church,id:grave.id)
+            board[anchor] = church; points += church.value; anchors.append(anchor)
+            merges.append(.init(cells:g.cells,anchor:anchor,result:church))
+        }
+        for anchor in anchors where board[anchor]?.kind == .church {
+            points += collapse(&board,at:anchor,merges:&merges)
+        }
+        return points
+    }
     static func crystal(at index: Int, board: [TownTile?]) -> TownKind {
         var best = TownKind.rock, bestValue = -1
         for kind in TownKind.crystalCandidates {
@@ -203,6 +238,11 @@ final class TripleTownGame: ObservableObject {
     func save() { LocalSave.write(state, key: "tripleTown.v1", defaults: defaults); defaults.set(highScore, forKey: "tripleTown.best") }
     private func remember() { state.history.append(state.position); if state.history.count > 100 { state.history.removeFirst() } }
     private func tile(_ kind: TownKind) -> TownTile { state.position.serial += 1; return TownTile(kind: kind, id: state.position.serial) }
+    private func grave(for bear: TownTile) -> TownTile {
+        var grave = tile(.tombstone)
+        grave.bearPlacement = bear.bearPlacement ?? .init(order:bear.id,cell:nil)
+        return grave
+    }
     private func advance() {
         if !state.position.reserve.isEmpty { state.position.current = state.position.reserve.removeFirst() }
         else { state.position.current = state.position.random.piece() }
@@ -255,21 +295,29 @@ final class TripleTownGame: ObservableObject {
         guard current == .bot ? board[index] != nil : board[index] == nil else { return false }
         remember(); let beforeScore = state.position.score
         var effect = TownEvent(anchor: index)
+        // Only a committed placement invalidates a home, not bear movement,
+        // hovering, or opening a chest. Undo restores this with the board.
+        for i in board.indices where board[i]?.bearPlacement?.cell == index {
+            state.position.board[i]?.bearPlacement?.cell = nil
+        }
         if current == .bot, let target = board[index] {
-            if target.kind.isEnemy { state.position.board[index] = tile(.tombstone); effect.sound = "bear" }
+            if target.kind.isEnemy { state.position.board[index] = grave(for:target); effect.sound = "bear" }
             else if target.kind == .mountain { state.position.board[index] = tile(.chest); effect.sound = "coin" }
             else { state.position.score -= target.value * target.kind.botMultiplier; state.position.board[index] = nil; effect.sound = "bot" }
         } else {
             let kind = current == .crystal ? TownRules.crystal(at: index, board: board) : current
-            state.position.board[index] = tile(kind); state.position.score += kind.points
+            var placed = tile(kind)
+            if kind.isEnemy { placed.bearPlacement = .init(order:placed.id,cell:index) }
+            state.position.board[index] = placed; state.position.score += kind.points
             effect.sound = current == .crystal ? "merge" : kind.isEnemy ? "bear" : "place"
         }
         state.position.turns += 1
         state.position.score += TownRules.collapse(&state.position.board, at: index, merges: &effect.merges)
-        resolveBears(anchor: index, effect: &effect)
+        resolveBears(effect: &effect)
         moveBears(effect: &effect)
         advance()
-        effect.changed = Array(Set(effect.changed + effect.merges.flatMap(\.cells) + [index]))
+        effect.changed = Array(Set(effect.changed + effect.merges.flatMap(\.cells) + effect.merges.map(\.anchor) + [index])).sorted()
+        effect.anchor = effect.merges.last?.anchor ?? index
         effect.delta = state.position.score - beforeScore
         if !effect.merges.isEmpty { effect.sound = "merge"; state.position.message = "合成\(effect.merges.last!.result.superObject ? "超级" : "")\(effect.merges.last!.result.kind.name) · \(effect.delta >= 0 ? "+" : "")\(effect.delta) 分" }
         else { state.position.message = effect.sound == "bear" ? "熊每回合移动。把一群熊围住，就能留下墓碑。" : "下一步，放置\(current.name)。" }
@@ -282,7 +330,7 @@ final class TripleTownGame: ObservableObject {
         }
         highScore = max(highScore, state.position.score); event = effect; save(); ArcadeStyle.feedback(effect.merges.isEmpty ? .light : .medium); return true
     }
-    private func resolveBears(anchor: Int, effect: inout TownEvent) {
+    private func resolveBears(effect: inout TownEvent) {
         var killed = Set<Int>()
         if emptyCount == 0 { for index in 1..<36 where board[index]?.kind == .ninja { killed.insert(index) } }
         var visited = Set<Int>()
@@ -291,13 +339,12 @@ final class TripleTownGame: ObservableObject {
             let canEscape = group.contains { cell in TownRules.neighbors(cell).contains { board[$0] == nil || board[$0]?.kind == .ninja && !killed.contains($0) } }
             if !canEscape { killed.formUnion(group) }
         }
-        for index in killed.sorted() { state.position.board[index] = tile(.tombstone) }
-        effect.changed += killed.sorted()
-        if !killed.isEmpty { effect.sound = "bear" }
-        state.position.score += TownRules.collapse(&state.position.board, at: anchor, merges: &effect.merges)
-        for index in TownRules.traversal where board[index]?.kind == .tombstone {
-            state.position.score += TownRules.collapse(&state.position.board, at: index, merges: &effect.merges)
+        guard !killed.isEmpty else { return }
+        for index in killed.sorted() {
+            if let bear = board[index] { state.position.board[index] = grave(for:bear) }
         }
+        effect.changed += killed.sorted(); effect.sound = "bear"
+        state.position.score += TownRules.mergeTrappedGraves(near:killed,board:&state.position.board,merges:&effect.merges)
     }
     private func moveBears(effect: inout TownEvent) {
         for kind in [TownKind.ninja, .bear] {

@@ -9,6 +9,7 @@ struct ArcadeView: View {
     @StateObject private var klondike: KlondikeGame
     @StateObject private var town: TripleTownGame
     @StateObject private var endgame: XiangqiGame
+    @StateObject private var tower: TowerGame
     @StateObject private var hop: HopGame
     @StateObject private var runner: TempleRunGame
     @AppStorage("haptics") private var haptics = true
@@ -23,6 +24,7 @@ struct ArcadeView: View {
         var klondikeFixture: KlondikeState?
         var townFixture: TownState?
         var runnerFixture: RunState?
+        var towerFixture: TowerSave?
         #if DEBUG
         if let suite = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_STORAGE"],
            let testDefaults = UserDefaults(suiteName: suite) {
@@ -42,6 +44,9 @@ struct ArcadeView: View {
             if let fixture = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_RUNNER_STATE"] {
                 runnerFixture = try? JSONDecoder().decode(RunState.self, from: Data(fixture.utf8))
             }
+            if let fixture = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_TOWER_STATE"] {
+                towerFixture = try? JSONDecoder().decode(TowerSave.self,from:Data(fixture.utf8))
+            }
             if let fixture = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_TOWN_STATE"] {
                 townFixture = try? JSONDecoder().decode(TownState.self, from: Data(fixture.utf8))
             }
@@ -58,6 +63,7 @@ struct ArcadeView: View {
         _klondike = StateObject(wrappedValue: KlondikeGame(defaults: defaults, initialState: klondikeFixture))
         _town = StateObject(wrappedValue: TripleTownGame(defaults: defaults, initialState: townFixture))
         _endgame = StateObject(wrappedValue: XiangqiGame(defaults: defaults))
+        _tower = StateObject(wrappedValue: TowerGame(defaults:defaults,initialState:towerFixture))
         _hop = StateObject(wrappedValue: HopGame(defaults: defaults))
         _runner = StateObject(wrappedValue: TempleRunGame(defaults: defaults, initialState: runnerFixture))
     }
@@ -66,7 +72,7 @@ struct ArcadeView: View {
         NavigationStack {
             GeometryReader { geometry in
                 let landscape=geometry.size.width>geometry.size.height
-                let columns=Array(repeating:GridItem(.flexible(),spacing:16),count:landscape ? 5 : geometry.size.width>=600 ? 4 : 3)
+                let columns=Array(repeating:GridItem(.flexible(),spacing:16),count:landscape ? 6 : geometry.size.width>=600 ? 4 : 3)
                 ScrollView {
                     VStack(spacing:landscape ? 12 : 22) {
                         HStack(alignment:.center) {
@@ -110,7 +116,7 @@ struct ArcadeView: View {
                                 gameTile(title:"纸牌",color:ArcadeStyle.green,status:"得分 \(klondike.state.score)",illustration:.solitaire,compact:landscape)
                             }.accessibilityIdentifier("game.klondike")
                             NavigationLink { TripleTownView(game: town) } label: {
-                                gameTile(title:"Triple Town",color:ArcadeStyle.green,status:town.state.position.turns > 0 ? "继续建设 · \(town.state.position.score.formatted()) 分" : "开始建设",illustration:.town,compact:landscape)
+                                gameTile(title:"三重镇",color:ArcadeStyle.green,status:town.state.position.turns > 0 ? "继续建设 · \(town.state.position.score.formatted()) 分" : "开始建设",illustration:.town,compact:landscape)
                             }.accessibilityIdentifier("game.town")
                             NavigationLink { TempleRunView(game: runner) } label: {
                                 gameTile(title:"神庙逃亡",color:ArcadeStyle.orange,status:"最高 \(runner.profile.bestScore.formatted()) 分",illustration:.runner,compact:landscape)
@@ -121,6 +127,9 @@ struct ArcadeView: View {
                             NavigationLink { HopView(game: hop) } label: {
                                 gameTile(title:"跳一跳",color:ArcadeStyle.purple,status:"按住蓄力，松手起跳",illustration:.hop,compact:landscape)
                             }.accessibilityIdentifier("game.hop")
+                            NavigationLink { TowerView(game:tower) } label: {
+                                gameTile(title:"都市摩天楼",color:ArcadeStyle.orange,status:"吊起楼层，建设城市",illustration:.tower,compact:landscape)
+                            }.accessibilityIdentifier("game.tower")
                         }.buttonStyle(.plain).accessibilityElement(children:.contain).accessibilityIdentifier("arcade.grid")
                         if !landscape {
                             Label("没有网络，也有好时光。",systemImage:"cloud.sun")
@@ -159,7 +168,7 @@ struct ArcadeView: View {
 }
 
 struct CardArt: View {
-    enum Kind { case sudoku, military, tetris, poker, spider, solitaire, town, runner, endgame, hop }
+    enum Kind { case sudoku, military, tetris, poker, spider, solitaire, town, runner, endgame, hop, tower }
     let kind: Kind
     let color: Color
 
@@ -197,6 +206,8 @@ struct CardArt: View {
             case .endgame:
                 Text("帥").font(.system(size:41,weight:.bold,design:.serif)).foregroundStyle(.red)
                     .frame(width:60,height:60).background(.orange.opacity(0.22),in:Circle()).overlay(Circle().strokeBorder(.brown,lineWidth:2))
+            case .tower:
+                TowerLotDrawing(building:.init(kind:.blue,floors:30,residents:100,roof:true)).frame(width:80,height:84)
             case .hop:
                 Image(systemName:"figure.jumprope").font(.system(size:44,weight:.semibold)).foregroundStyle(ArcadeStyle.purple)
             case .runner:

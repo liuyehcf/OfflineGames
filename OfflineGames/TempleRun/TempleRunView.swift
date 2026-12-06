@@ -40,7 +40,7 @@ struct TempleRunView: View {
                         if game.state.phase == .running {
                             VStack(alignment:.leading,spacing:6) {
                                 if game.turnDistance < game.turnPreviewDistance {
-                                    Label("\(game.segment.junction == true ? "左右均可转弯" : game.segment.turn == .left ? "左转" : "右转") · \(game.turnDistance <= game.turnWindow ? "现在滑动" : "即将到达")",systemImage:game.segment.junction == true ? "arrow.left.and.right" : game.segment.turn == .left ? "arrow.turn.up.left" : "arrow.turn.up.right")
+                                    Label("\(game.segment.junction == true ? "左右均可转弯" : game.segment.turn == .left ? "左转" : "右转") · \(game.state.turnIntent != nil ? "已准备" : game.turnDistance <= game.turnWindow ? "现在滑动" : "即将到达")",systemImage:game.segment.junction == true ? "arrow.left.and.right" : game.segment.turn == .left ? "arrow.turn.up.left" : "arrow.turn.up.right")
                                         .font(.system(size:22,weight:.heavy,design:.rounded)).foregroundStyle(game.turnDistance <= game.turnWindow ? .white : gold)
                                         .padding(10).background(.black.opacity(0.52),in:RoundedRectangle(cornerRadius:9)).accessibilityIdentifier("runner.turn")
                                 }
@@ -104,10 +104,10 @@ struct TempleRunView: View {
     }
     private func controls(landscape:Bool) -> some View {
         HStack(spacing:10) {
-            control(game.turnDistance <= game.turnWindow ? "左转" : "左移","arrow.left",landscape:landscape) { game.directionalButton(.left) }.accessibilityIdentifier("runner.left")
+            control(game.turnDistance <= game.turnPreviewDistance ? "左转" : "左移","arrow.left",landscape:landscape) { game.directionalButton(.left) }.accessibilityIdentifier("runner.left")
             control("跳跃","arrow.up",landscape:landscape) { game.jump() }.accessibilityIdentifier("runner.jump")
             control("下滑","arrow.down",landscape:landscape) { game.slide() }.accessibilityIdentifier("runner.slide")
-            control(game.turnDistance <= game.turnWindow ? "右转" : "右移","arrow.right",landscape:landscape) { game.directionalButton(.right) }.accessibilityIdentifier("runner.right")
+            control(game.turnDistance <= game.turnPreviewDistance ? "右转" : "右移","arrow.right",landscape:landscape) { game.directionalButton(.right) }.accessibilityIdentifier("runner.right")
         }.frame(maxWidth:560).frame(maxWidth:.infinity)
     }
     private func control(_ title:String,_ icon:String,landscape:Bool,action:@escaping ()->Void) -> some View {

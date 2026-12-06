@@ -77,6 +77,70 @@ struct TripleTownTests {
         #expect(game.play(1));#expect(!game.state.position.finished);#expect(game.emptyCount == 2)
         #expect(game.board.contains { $0?.kind == .church });#expect(!game.board.contains { $0?.kind == .bear })
     }
+    // The corridor is 6—7—8—9—10. Two older bears start at 8 and 10;
+    // the last bear really is placed at 6, then walks to 7 and 8 on seed 2.
+    private func corridor(_ storage: UserDefaults, reuseHome: Bool = false) -> TripleTownGame {
+        let g=TripleTownGame(defaults:storage,initialState:TripleTownGame.make(seed:2,populated:false))
+        fill(g,except:[6,7,8,9,10,32]);put(g,8,.bear);put(g,10,.bear)
+        g.state.position.current = .bear;g.state.position.reserve = [.grass,.grass,.grass]
+        #expect(g.play(6));#expect(g.board[7]?.bearPlacement?.cell == 6)
+        #expect(g.play(reuseHome ? 6 : 32));#expect(g.board[8]?.kind == .bear)
+        return g
+    }
+    @Test func trappedChurchReturnsToLastPlacementAfterMovementSaveAndUndo() throws {
+        let storage=defaults();let original=corridor(storage);original.save()
+        let g=TripleTownGame(defaults:storage);#expect(g.board[6] == nil);#expect(g.play(7))
+        let merge=try #require(g.event?.merges.first);#expect(merge.cells == [8,9,10]);#expect(merge.anchor == 6)
+        #expect(g.board[6]?.kind == .church);#expect(g.event?.anchor == 6);#expect(g.event?.changed.contains(6) == true)
+        #expect(g.state.position.score == 1010);g.undo();#expect(g.board[8]?.bearPlacement?.cell == 6)
+        #expect(g.play(7));#expect(g.board[6]?.kind == .church)
+    }
+    @Test func reusingTheBirthSquareFallsBackToTheNewestBearsGrave() {
+        let g=corridor(defaults(),reuseHome:true)
+        #expect(g.board[8]?.bearPlacement != nil && g.board[8]?.bearPlacement?.cell == nil)
+        #expect(g.play(7));#expect(g.board[6]?.kind == .grass);#expect(g.board[8]?.kind == .church)
+        g.undo();g.undo();#expect(g.board[7]?.bearPlacement?.cell == 6)
+        #expect(g.play(6));g.state.position.current = .bot;#expect(g.play(6))
+        #expect(g.board[6] == nil);#expect(!g.board.contains { $0?.bearPlacement?.cell == 6 })
+        // After that extra bot turn the bears have moved again. Convert the
+        // actual surviving tiles to graves as the trap pass would, at fixed
+        // connected cells so we can inspect the still-empty, re-cleared home.
+        let animals=g.board.compactMap { $0 }.filter { $0.kind == .bear }.sorted { $0.id > $1.id }
+        #expect(animals.count == 3)
+        var graves=Array<TownTile?>(repeating:nil,count:36)
+        for (cell,bear) in zip([8,9,10],animals) {
+            graves[cell]=TownTile(kind:.tombstone,id:bear.id,bearPlacement:bear.bearPlacement ?? .init(order:bear.id,cell:nil))
+        }
+        var merges:[TownMerge]=[];_=TownRules.mergeTrappedGraves(near:[8,9,10],board:&graves,merges:&merges)
+        #expect(graves[6] == nil && graves[8]?.kind == .church)
+    }
+    @Test func occupiedBirthSquareIsNotOverwrittenAndChainUsesActualChurchSite() {
+        let blocked=corridor(defaults());put(blocked,6,.castle);#expect(blocked.play(7))
+        #expect(blocked.board[6]?.kind == .castle);#expect(blocked.board[8]?.kind == .church)
+        let g=corridor(defaults());put(g,12,.church);put(g,18,.church)
+        #expect(g.play(7));#expect(g.board[6]?.kind == .cathedral);#expect(g.event?.merges.map(\.anchor) == [6,6])
+        #expect(g.state.position.score == 6010)
+    }
+    @Test func legacyBearsWithoutOriginsUsePlacementOrderNotTraversalOrder() {
+        let d=defaults(),g=game();fill(g,except:[7,8,9,10]);for i in [8,10,9] { put(g,i,.bear) }
+        LocalSave.write(g.state,key:"tripleTown.v1",defaults:d);let restored=TripleTownGame(defaults:d)
+        #expect(restored.play(7));#expect(restored.board[9]?.kind == .church)
+    }
+    @Test func fourTrappedBearsMakeOneChurchAtTheNewestHome() {
+        let g=game();fill(g,except:[1,6,22,23,28,29]);for i in [22,28,29,23] { put(g,i,.bear) }
+        let id=g.board[23]!.id;g.state.position.board[23]?.bearPlacement = .init(order:id,cell:6)
+        #expect(g.play(1));#expect(g.board[6]?.kind == .church);#expect(g.event?.merges.count == 1)
+        #expect(g.event?.merges.first?.cells == [22,23,28,29]);#expect(g.state.position.score == 1005)
+    }
+    @Test func twoTrappedGroupsUseIndependentHomes() {
+        let g=game();fill(g,except:[1,2,3,15,20,21,28,29,34])
+        for i in [1,3,2,28,34,29] { put(g,i,.bear) }
+        for (last,home) in [(2,20),(29,21)] {
+            let order=g.board[last]!.id;g.state.position.board[last]?.bearPlacement = .init(order:order,cell:home)
+        }
+        #expect(g.play(15));#expect(g.board[20]?.kind == .church && g.board[21]?.kind == .church)
+        #expect(Set(g.event?.merges.map(\.anchor) ?? []) == [20,21])
+    }
     @Test func aBearGroupWithAnExitSurvivesEvenWhenOneBearCannotMove() {
         let game=game();fill(game,except:[1,28,29,34,35]);for i in [28,29,34] { put(game,i,.bear) }
         #expect(game.play(1));#expect(game.board.filter { $0?.kind == .bear }.count == 3)

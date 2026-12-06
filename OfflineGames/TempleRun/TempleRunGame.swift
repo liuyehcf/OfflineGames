@@ -30,6 +30,40 @@ struct RunSegment: Codable, Identifiable {
     }
 }
 struct RunHazard: Codable, Identifiable { var id: Int; var kind: RunHazardKind; var distance: Double; var lane: Int }
+// One tile is six metres long. These offsets are measured along its path from
+// the tile centre, after the asset's +Z to course -Z rotation.
+extension RunHazard {
+    var mesh: String {
+        switch kind {
+        case .smallRoot: lane<0 ? "stumble_b" : "stumble_a"
+        case .largeRoot: "jump_over_a"
+        case .gate: "slide_under_a"
+        case .fire: "jump_or_slide_a"
+        case .gap: "gap_small_a"
+        case .brokenPath: lane == 0 ? "gap_small_a" : lane>0 ? "ledge_left_b" : "ledge_right_a"
+        }
+    }
+    var tileCount: Int { kind == .brokenPath && lane != 0 ? 2 : 1 }
+    var tileStart: Double { distance-3 }
+    var tileEnd: Double { tileStart+Double(tileCount)*6 }
+    var contact: Double {
+        switch kind {
+        case .gate: distance-1.4
+        case .largeRoot: distance-0.2
+        case .fire: distance+0.1
+        case .smallRoot: distance+(lane<0 ? -0.62 : -0.09)
+        default: distance
+        }
+    }
+    var unsupportedSpan: Range<Double>? {
+        switch kind {
+        case .gap: (distance-1.75)..<(distance+1.75)
+        case .brokenPath where lane == 0: (distance-1.75)..<(distance+1.75)
+        case .brokenPath: (tileStart+0.25)..<(tileEnd-0.30)
+        default: nil
+        }
+    }
+}
 struct RunCoin: Codable, Identifiable { var id: Int; var distance: Double; var lane: Int; var height: Double = 1.0 }
 struct RunPickup: Codable, Identifiable { var id: Int; var distance: Double; var kind: RunPower; var height: Double? }
 struct RunRandom: Codable {
@@ -58,6 +92,9 @@ struct RunState: Codable {
     var targetLateral = 0.0
     var action: RunAction = .run
     var actionTime = 0.0
+    var slideEndedAt: Double?
+    var unsupportedHazard: Int?
+    var unsupportedSeconds: Double?
     var chaseTime = 0.0
     var slowTime = 0.0
     var power: RunPower?
@@ -206,8 +243,16 @@ final class TempleRunGame: ObservableObject {
     func moveSide(_ side:Int) { steer(state.targetLateral + Double(side) * Self.laneSpacing) }
     func swipe(_ direction:RunTurn) {
         guard state.phase == .running else { return }
-        if turnDistance <= turnWindow {
-            guard direction == segment.turn || segment.junction == true else { die("转错了方向，跌落悬崖。");return }
+        if turnDistance <= turnPreviewDistance {
+            guard direction == segment.turn || segment.junction == true else {
+                // A lane correction while approaching a bend isn't a fall. Only
+                // an uncorrected wrong exit at the lip is fatal. Boost auto-turns.
+                if state.power != .boost && state.turnIntent == nil {
+                    if turnDistance <= 1.05 { die("转错了方向，跌落悬崖。") }
+                    else { state.message=segment.turn == .left ? "前面是左弯，向左滑动" : "前面是右弯，向右滑动" }
+                }
+                return
+            }
             if direction != segment.turn { chooseJunctionExit(direction) }
             state.turnIntent=direction;state.message=direction == .left ? "准备左转" : "准备右转";emit("turn")
         } else if !preferTilt { moveSide(direction.rawValue) }
@@ -224,7 +269,7 @@ final class TempleRunGame: ObservableObject {
         state.trackRevision=(state.trackRevision ?? 0)+1
     }
     func directionalButton(_ direction:RunTurn) {
-        if turnDistance <= turnWindow { swipe(direction) } else { moveSide(direction.rawValue) }
+        if turnDistance <= turnPreviewDistance { swipe(direction) } else { moveSide(direction.rawValue) }
     }
     func armWings() {
         guard state.phase == .running,profile.wings > 0,state.wingTime <= 0 else { return }
@@ -285,8 +330,12 @@ final class TempleRunGame: ObservableObject {
     private func step(_ delta:Double) {
         let oldDistance=state.distance,currentSegment=segment
         state.elapsed=(state.elapsed ?? 0)+delta
-        state.actionTime += delta
-        if state.actionTime >= (state.action == .jump ? Self.jumpDuration : Self.slideDuration) { state.action = .run;state.actionTime=0 }
+        if state.action != .run {
+            state.actionTime += delta
+            if state.actionTime >= (state.action == .jump ? Self.jumpDuration : Self.slideDuration) {
+                if state.action == .slide { state.slideEndedAt=state.elapsed };state.action = .run;state.actionTime=0
+            }
+        }
         state.chaseTime=max(0,state.chaseTime-delta);state.slowTime=max(0,state.slowTime-delta);state.wingTime=max(0,state.wingTime-delta)
         if state.powerTime > 0 { state.powerTime=max(0,state.powerTime-delta);if state.powerTime == 0 { state.power=nil } }
         let offset=state.targetLateral-state.lateral
@@ -334,14 +383,18 @@ final class TempleRunGame: ObservableObject {
             } else if next > coin.distance+1 { state.processed.insert(coin.id) }
         }
         for hazard in state.hazards where !state.processed.contains(hazard.id) {
-            if hazard.kind == .brokenPath || hazard.kind == .gap {
-                let start=hazard.distance-(hazard.kind == .gap ? 2.05 : 3)
-                let end=hazard.distance+(hazard.kind == .gap ? 2.05 : 9)
-                guard next>=start,oldDistance<end else { continue }
-                collide(hazard)
-                if next>=end { state.processed.insert(hazard.id) }
+            if let span = hazard.unsupportedSpan {
+                guard next >= span.lowerBound, oldDistance < span.upperBound else { continue }
+                if next >= span.upperBound {
+                    state.processed.insert(hazard.id); resetFooting(hazard.id)
+                } else if lacksFooting(on:hazard) && !protected {
+                    if state.unsupportedHazard != hazard.id { state.unsupportedHazard=hazard.id;state.unsupportedSeconds=0 }
+                    let timeOverHole=(next-max(oldDistance,span.lowerBound))/max(0.01,speed)
+                    state.unsupportedSeconds=(state.unsupportedSeconds ?? 0)+timeOverHole
+                    if (state.unsupportedSeconds ?? 0)>=0.075 { resetFooting(hazard.id);collide(hazard) }
+                } else { resetFooting(hazard.id) }
             } else {
-                guard oldDistance<hazard.distance,next>=hazard.distance else { continue }
+                guard oldDistance<hazard.contact,next>=hazard.contact else { continue }
                 state.processed.insert(hazard.id);collide(hazard)
             }
             if state.phase != .running { break }
@@ -356,18 +409,33 @@ final class TempleRunGame: ObservableObject {
         }
     }
     private func crossed(_ distance:Double,from old:Double,to new:Double) -> Bool { old < distance+1 && new >= distance-0.8 }
+    private func resetFooting(_ id:Int) {
+        if state.unsupportedHazard == id { state.unsupportedHazard=nil;state.unsupportedSeconds=nil }
+    }
+    private func lacksFooting(on hazard:RunHazard) -> Bool {
+        if state.action == .jump && (state.actionTime<0.05 || jumpHeight>=0.12) { return false }
+        if hazard.kind == .brokenPath && hazard.lane != 0 {
+            // A shoe still touching the surviving ledge counts as supported.
+            return state.lateral*Double(hazard.lane) > -0.06
+        }
+        return true
+    }
+    private var headIsLowered:Bool {
+        if state.action == .slide { return true }
+        guard state.action == .run, let end=state.slideEndedAt,let now=state.elapsed else { return false }
+        return now-end <= 0.075
+    }
     func collide(_ hazard:RunHazard) {
         guard state.phase == .running,!protected else { return }
         switch hazard.kind {
         case .smallRoot:
-            if abs(state.lateral-Double(hazard.lane)*Self.laneSpacing) < 0.35,jumpHeight < 0.55 { stumble("绊到了树根，猴子追近了！") }
-        case .largeRoot: if jumpHeight < 1.0 { die("撞上了巨大的树根。") }
-        case .gate: if state.action != .slide { die("撞上横木，记得向下滑行。") }
-        case .fire: if state.action != .slide && jumpHeight < 1.0 { die("被火焰困住了。") }
-        case .gap: if jumpHeight < 0.65 { die("没跳过断桥，跌落深渊。") }
+            if abs(state.lateral-Double(hazard.lane)*Self.laneSpacing) < 0.31,jumpHeight < 0.38 { stumble("绊到了树根，猴子追近了！") }
+        case .largeRoot: if jumpHeight < 0.65 { die("撞上了巨大的树根。") }
+        case .gate: if !headIsLowered { die("撞上横木，记得向下滑行。") }
+        case .fire: if !headIsLowered && jumpHeight < 0.80 { die("被火焰困住了。") }
+        case .gap: if lacksFooting(on:hazard) { die("没跳过断桥，跌落深渊。") }
         case .brokenPath:
-            let overHole=hazard.lane == 0 ? abs(state.lateral)<0.355 : state.lateral*Double(hazard.lane) > -0.15
-            if overHole && jumpHeight < 0.65 { die("踩到了塌陷的石道。") }
+            if lacksFooting(on:hazard) { die("踩到了塌陷的石道。") }
         }
     }
     private func stumble(_ reason:String) {
