@@ -170,6 +170,7 @@ final class MilitaryGame: ObservableObject {
         let id = defaults.string(forKey: "military.preferredLayout")
         let layout = (ClassicArmyLayouts.all + savedLayouts).first { $0.id == id } ?? ClassicArmyLayouts.all[0]
         state.pieces.removeAll { $0.owner == 0 }; state.pieces += layout.pieces(owner: 0); layoutName = layout.name
+        defaults.set(layoutName, forKey: "military.layoutName")
         state.message = "当前布局：\(layout.name)。点击己方两枚棋子交换，或打开布局库。"
     }
     func begin() {
@@ -191,7 +192,7 @@ final class MilitaryGame: ObservableObject {
                 let sourceIndex = state.pieces.firstIndex { $0.id == source.id }!
                 let targetIndex = state.pieces.firstIndex { $0.id == target.id }!
                 state.pieces[sourceIndex].position = target.position; state.pieces[targetIndex].position = source.position
-                selected = nil; layoutName = "自定义布阵"; state.message = "已交换布阵位置，可保存为自定义布局。"; save(); ArcadeStyle.feedback()
+                selected = nil; layoutName = "自定义布阵"; defaults.set(layoutName, forKey: "military.layoutName"); state.message = "已交换布阵位置，可保存为自定义布局。"; save(); ArcadeStyle.feedback()
             } else { selected = target.id }
             return
         }
@@ -210,7 +211,7 @@ final class MilitaryGame: ObservableObject {
     }
 
     @discardableResult func perform(_ move: ArmyMove) -> Bool {
-        guard !isPresenting, state.phase == .playing, let attacker = state.pieces.first(where: { $0.id == move.pieceID }),
+        guard !paused, !isPresenting, state.phase == .playing, let attacker = state.pieces.first(where: { $0.id == move.pieceID }),
               attacker.owner == state.currentPlayer, attacker.position == move.from,
               let route = board.routes(for: attacker, pieces: state.pieces)[move.to] else { return false }
         let before = state.pieces

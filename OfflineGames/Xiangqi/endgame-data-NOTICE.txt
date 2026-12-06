@@ -1,0 +1,28 @@
+FEN positions and principal lines for thirty classical puzzles: https://github.com/yingwang/chinese_chess_mobile/blob/22d65f446a153dbcfa5435fc30911fa89da688e7/ENDGAMES.md
+See endgame-book.json for the individual manual and original score URLs.
+
+MIT License
+
+Copyright (c) 2025 Ying Wang
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Character compositions (开、申、三、国): starting positions and moves transcribed from the XQF collection of 《象棋绝杀与妙和》, chapter 字形组局, https://github.com/weiyinfu/xqp/tree/7a9a02f0b52f51511513267de7b9ff31dc05e0c2 . Individual file links are in endgame-book.json. No annotations or program code from the archive are bundled.
+
+贺字局: 《陶情弈趣》创刊第020局 (红先胜, 29 ply). Public 2001 catalogue: https://qq.51dz.com/0/n---13192--.htm . Archive: https://qq.51dz.com/up/07/2007211224041035.zip . The initial FEN and first XQF line were transcribed from 020祝贺《陶情弈趣》创刊-“贺”字局.XQF, SHA-256 4438ab4f8d890b7fd2e37f5dd1b907f26b940661c99de9841e1d1072cd2ab7c7. Cross-reference: https://m.xqdao.com/qipu/show/62948/ . No archive executables, scans or annotations are bundled.

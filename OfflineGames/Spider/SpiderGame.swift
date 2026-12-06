@@ -122,7 +122,7 @@ final class SpiderGame: ObservableObject {
         if let move = moves().max(by: { value($0) < value($1) }) {
             selected = move.from; hintedColumn = move.to
             state.message = "将第 \(move.from.column + 1) 列选中的牌移到第 \(move.to + 1) 列。"
-        } else { selected = nil; hintedColumn = nil; state.message = state.stock.isEmpty ? "没有可用走法，可撤销或重新开始。" : "暂时没有可用走法，可尝试发牌。" }
+        } else { selected = nil; hintedColumn = nil; state.message = state.stock.isEmpty ? "没有可用走法，可撤销或重新开始。" : state.columns.contains(where: \.isEmpty) ? "空列未填满，不能发牌。可撤销或重新开始。" : "暂时没有可用走法，可尝试发牌。" }
     }
     func tick() { if !paused && !state.won { state.elapsed += 1 } }
     private func remember() {

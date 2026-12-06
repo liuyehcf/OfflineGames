@@ -211,10 +211,14 @@ struct TempleRunEmblem:View {
 }
 private final class RunAudio {
     static let shared=RunAudio()
-    private var player:AVAudioPlayer?
+    private var players:[String:AVAudioPlayer]=[:]
+    private var current:AVAudioPlayer?
     func play(_ name:String,enabled:Bool) {
-        guard enabled,let url=Bundle.main.url(forResource:"run_"+name,withExtension:"wav") else { return }
-        player=try? AVAudioPlayer(contentsOf:url);player?.volume=0.45;player?.play()
+        guard enabled else { return }
+        if players[name] == nil,let url=Bundle.main.url(forResource:"run_"+name,withExtension:"wav"),let player=try? AVAudioPlayer(contentsOf:url) {
+            player.volume=0.45;player.prepareToPlay();players[name]=player
+        }
+        current?.stop();current=players[name];current?.currentTime=0;current?.play()
     }
-    func stop() { player?.stop() }
+    func stop() { current?.stop() }
 }

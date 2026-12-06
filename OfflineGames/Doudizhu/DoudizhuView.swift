@@ -42,16 +42,16 @@ struct DoudizhuView: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { game.toggleSounds() } label: { Image(systemName: game.soundsEnabled ? "speaker.wave.2" : "speaker.slash") }.accessibilityLabel(game.soundsEnabled ? "关闭音效" : "开启音效").accessibilityIdentifier("doudizhu.sound")
                 Button { game.paused.toggle(); game.save() } label: { Image(systemName: game.paused ? "play" : "pause") }.accessibilityLabel(game.paused ? "继续" : "暂停")
-                Button { game.paused = true; restart = true } label: { Image(systemName: "arrow.counterclockwise") }.accessibilityLabel("重新发牌")
-                Button { game.paused = true; rules = true } label: { Image(systemName: "questionmark.circle") }.accessibilityLabel("斗地主规则")
+                Button { restart = true } label: { Image(systemName: "arrow.counterclockwise") }.accessibilityLabel("重新发牌")
+                Button { rules = true } label: { Image(systemName: "questionmark.circle") }.accessibilityLabel("斗地主规则")
             }
         }
         .confirmationDialog("重新发牌会替换本局", isPresented: $restart, titleVisibility: .visible) { Button("重新发牌", role: .destructive) { game.newGame() } }
         .sheet(isPresented: $rules) {
             RulesSheet(title: "斗地主怎么玩", rules: ["按逆时针轮流操作：你 → 右家 → 左家 → 你。各家旁边保留最近一次出牌、叫分或「不出」，高亮头像表示当前轮次。电脑每步等待 2.5 秒。一副 54 张牌，三人各 17 张，留 3 张底牌。依次叫 0–3 分，最高分者为地主并拿到底牌；地主先出。三家不叫则重新发牌。", "地主独自对抗两名农民。任意一人先出完手牌，其阵营获胜。你可以扮演地主或农民，另外两家由本机 AI 控制。", "牌型包括单张、对子、三张、三带一、三带二、顺子、连对、飞机及带单/带对、四带二、四带两对、炸弹和王炸。顺子、连对、飞机不包含 2 和大小王。", "普通牌必须与上家牌型、张数一致，点数更大。炸弹可压普通牌，王炸最大。两家连续不出，上一位出牌者重新领出。飞机带单可带对子，但翅膀不能与主干同点数。", "手牌从大到小横向叠放。点击选中后抬牌，再次点击取消；横向滑动可批量选择或取消。等待 AI 时也可提前选牌。「重选」清空选择，「提示」选择一组合法牌，再点击「出牌」。", "每种牌型有对应动画与中文报牌，炸弹、飞机、王炸另有专属音效。右上角扬声器按钮可静音，设置保存在本机。炸弹、王炸、春天或反春天使倍数翻倍；地主得失是单个农民的两倍。"])
         }
-        .task(id: "\(game.state.actionNumber)-\(game.state.phase.rawValue)-\(game.state.currentPlayer)-\(game.paused)-\(scenePhase == .active)") {
-            guard game.state.currentPlayer != 0, !game.paused, scenePhase == .active, game.state.phase != .finished else { return }
+        .task(id: "\(game.state.actionNumber)-\(game.state.phase.rawValue)-\(game.state.currentPlayer)-\(game.paused)-\(rules || restart)-\(scenePhase == .active)") {
+            guard game.state.currentPlayer != 0, !game.paused, !rules, !restart, scenePhase == .active, game.state.phase != .finished else { return }
             do { try await Task.sleep(for: .seconds(DoudizhuGame.aiDelay)) } catch { return }
             if !Task.isCancelled { game.playAI() }
         }
@@ -75,8 +75,6 @@ struct DoudizhuView: View {
         .onAppear { game.paused = false }
         .onDisappear { game.paused = true; game.save(); DoudizhuAudio.shared.stop() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { game.paused = true; game.save() } }
-        .onChange(of: rules) { _, value in if !value { game.paused = false } }
-        .onChange(of: restart) { _, value in if !value { game.paused = false } }
     }
     private var message: some View {
         Text(game.state.message).font(.system(size: 12)).foregroundStyle(.secondary)

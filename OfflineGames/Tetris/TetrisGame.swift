@@ -33,7 +33,7 @@ enum Polyomino: Int, CaseIterable, Codable {
         default: return []
         }
         var result = base
-        for _ in 0..<(rotation % 4) { result = result.map { .init(x: (self == .i ? 3 : 2) - $0.y, y: $0.x) } }
+        for _ in 0..<((rotation % 4 + 4) % 4) { result = result.map { .init(x: (self == .i ? 3 : 2) - $0.y, y: $0.x) } }
         return result
     }
 
@@ -155,7 +155,7 @@ final class TetrisGame: ObservableObject {
         guard acceptsInput else { return false }
         var piece = state.current; piece.x += direction
         guard isValid(piece) else { return false }
-        state.current = piece; resetLock(); ArcadeStyle.feedback(); return true
+        resetLockIfGrounded(); state.current = piece; ArcadeStyle.feedback(); return true
     }
 
     func rotate() {
@@ -164,7 +164,7 @@ final class TetrisGame: ObservableObject {
         // Small wall/floor kicks keep rotation usable alongside the board edges.
         for offset in [(0, 0), (-1, 0), (1, 0), (-2, 0), (2, 0), (0, -1), (-1, -1), (1, -1), (0, -2)] {
             var candidate = piece; candidate.x += offset.0; candidate.y += offset.1
-            if isValid(candidate) { state.current = candidate; resetLock(); ArcadeStyle.feedback(); return }
+            if isValid(candidate) { resetLockIfGrounded(); state.current = candidate; ArcadeStyle.feedback(); return }
         }
     }
 
@@ -211,8 +211,10 @@ final class TetrisGame: ObservableObject {
         else { lockElapsed += delta; if lockElapsed >= 0.45 { lock() } }
     }
 
-    private func resetLock() {
-        if lockResets < 15 { lockElapsed = 0; lockResets += 1 }
+    private func resetLockIfGrounded() {
+        var below = state.current; below.y += 1
+        guard !isValid(below), lockResets < 15 else { return }
+        lockElapsed = 0; lockResets += 1
     }
 
     private func refillQueue() {

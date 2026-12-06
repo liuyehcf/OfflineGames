@@ -126,6 +126,7 @@ final class DoudizhuGame: ObservableObject {
         else { selected = []; state.message = "没有能压过上家的牌，可以选择不出。" }
     }
     func suggestedMove(player: Int) -> [PlayingCard]? {
+        if state.lastPattern?.kind == .rocket { return nil }
         let hand = state.hands[player], moves = DoudizhuRules.moves(in: hand, beating: state.lastPattern)
         if let finish = moves.first(where: { $0.count == hand.count }) { return finish }
         return moves.max { score($0, leading: state.lastPattern == nil) < score($1, leading: state.lastPattern == nil) }

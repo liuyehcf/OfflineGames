@@ -107,7 +107,7 @@ final class SudokuGame: ObservableObject {
     @Published var generating = false
     private let defaults: UserDefaults
     private var generationTask: Task<Void, Never>?
-    var hasProgress: Bool { state.values != state.givens && !state.completed }
+    var hasProgress: Bool { !state.completed && (state.values != state.givens || state.notes.contains { $0 != 0 }) }
     var filled: Int { state.values.filter { $0 != 0 }.count }
 
     init(defaults: UserDefaults = .standard) {
@@ -140,7 +140,7 @@ final class SudokuGame: ObservableObject {
         } else {
             state.values[i] = number; state.notes[i] = 0
             if number != state.solution[i] { state.mistakes += 1 }
-            for peer in SudokuGenerator.peers(of: i) { state.notes[peer] &= ~(1 << number) }
+            else { for peer in SudokuGenerator.peers(of: i) { state.notes[peer] &= ~(1 << number) } }
         }
         finishIfNeeded(); save(); ArcadeStyle.feedback()
     }

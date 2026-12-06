@@ -2,11 +2,54 @@ import XCTest
 
 final class OfflineGamesUITests: XCTestCase {
     @MainActor
+    func testEndgameHintReplyUndoAndLibrary() throws {
+        let app=launchApp();openGame(app,identifier:"game.endgame")
+        app.buttons["endgame.hint"].tap()
+        XCTAssertTrue(app.staticTexts["endgame.message"].label.contains("兵三进一"))
+        app.buttons["endgame.cell.6"].tap()
+        XCTAssertTrue(app.staticTexts["endgame.message"].label.contains("黑："))
+        app.buttons["悔棋"].tap();app.buttons["endgame.library"].tap()
+        app.buttons["endgame.puzzle.jzm-084"].tap()
+        XCTAssertTrue(app.staticTexts["炮双兵胜双象"].waitForExistence(timeout:4))
+        attach(app,name:"Classical endgame on device")
+    }
+
+    @MainActor
+    func testHeCharacterPuzzleAvailableOfflineAndRestoresInLandscape() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .portrait
+        let app=launchApp();openGame(app,identifier:"game.endgame");app.buttons["endgame.library"].tap()
+        app.buttons["endgame.puzzle.taoqing-he-020"].tap();app.buttons["endgame.hint"].tap()
+        XCTAssertTrue(app.staticTexts["endgame.message"].label.contains("兵三平四"))
+        attach(app,name:"He character endgame opening")
+        app.buttons["endgame.cell.23"].tap()
+        XCTAssertTrue(app.staticTexts["endgame.message"].label.contains("马7退8"))
+        app.terminate();app.launch();openGame(app,identifier:"game.endgame")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.buttons["endgame.hint"].tap();XCTAssertTrue(app.staticTexts["endgame.message"].label.contains("前兵平五"))
+        XCTAssertTrue(app.buttons["endgame.cell.89"].isHittable)
+    }
+
+    @MainActor
+    func testHopHoldReleaseMissAndRestart() throws {
+        let app=launchApp();openGame(app,identifier:"game.hop")
+        let stage=app.descendants(matching:.any)["hop.stage"]
+        XCTAssertTrue(stage.waitForExistence(timeout:8))
+        stage.press(forDuration:0.60)
+        let score=app.staticTexts["hop.score"]
+        let landed=expectation(for:NSPredicate(format:"label != '0'"),evaluatedWith:score)
+        wait(for:[landed],timeout:4)
+        attach(app,name:"Hop first landing")
+        stage.press(forDuration:1.5)
+        XCTAssertTrue(app.buttons["hop.retry"].waitForExistence(timeout:4));app.buttons["hop.retry"].tap();XCTAssertEqual(score.label,"0")
+    }
+
+    @MainActor
     func testCompactLobbyShowsEveryGameAndKeepsNavigation() throws {
         defer { XCUIDevice.shared.orientation = .portrait }
         XCUIDevice.shared.orientation = .portrait
         let app=launchApp()
-        let identifiers=["sudoku","military","tetris","doudizhu","spider","klondike","town","runner"]
+        let identifiers=["sudoku","military","tetris","doudizhu","spider","klondike","town","runner","endgame","hop"]
         XCTAssertTrue(app.buttons["game.runner"].waitForExistence(timeout:10))
         for name in identifiers { XCTAssertTrue(app.buttons["game."+name].isHittable,name) }
         let first=app.buttons["game.sudoku"].frame
@@ -20,7 +63,8 @@ final class OfflineGamesUITests: XCTestCase {
         wait(for:[rotated],timeout:15)
         for name in identifiers { XCTAssertTrue(app.buttons["game."+name].isHittable,name) }
         XCTAssertEqual(app.buttons["game.sudoku"].frame.midY,app.buttons["game.doudizhu"].frame.midY,accuracy:3)
-        XCTAssertGreaterThan(app.buttons["game.spider"].frame.midY,app.buttons["game.sudoku"].frame.midY)
+        XCTAssertEqual(app.buttons["game.spider"].frame.midY,app.buttons["game.sudoku"].frame.midY,accuracy:3)
+        XCTAssertGreaterThan(app.buttons["game.klondike"].frame.midY,app.buttons["game.sudoku"].frame.midY)
         attach(app,name:"Compact game lobby landscape")
         app.buttons["game.runner"].tap()
         XCTAssertTrue(app.buttons["runner.start"].waitForExistence(timeout:10))

@@ -58,6 +58,39 @@ struct TempleRunTests {
         #expect(game.state.phase == .running);#expect((game.state.turnsMade ?? 0)>=16)
         #expect(maximumRoll<0.001);#expect(minimumUp>0.95)
     }
+    @Test func alternateExitKeepsVisibleSectionAndCoinInstances() throws {
+        let game=game(),world=TempleWorld(),corner=game.segment.end
+        game.state.segments[0].junction=true;game.state.distance=corner-4
+        game.state.coins=[.init(id:9001,distance:corner+4,lane:0)]
+        world.update(game,time:0)
+        let id=game.state.segments[1].id
+        let road=try #require(world.scene.rootNode.childNode(withName:"run.section.\(id)",recursively:true))
+        let coin=try #require(world.scene.rootNode.childNode(withName:"run.coin.9001",recursively:true))
+        let before=coin.position.x
+        game.swipe(game.segment.turn == .left ? .right : .left);world.update(game,time:0.1)
+        #expect(road === world.scene.rootNode.childNode(withName:"run.section.\(id)",recursively:true))
+        #expect(coin === world.scene.rootNode.childNode(withName:"run.coin.9001",recursively:true))
+        #expect(abs(before-coin.position.x)>7.9)
+    }
+    @Test func cachedTrackActuallyRendersStoneAboveTheWater() throws {
+        let game=game(),world=TempleWorld();world.update(game,time:0)
+        let camera=SCNNode(); camera.camera=SCNCamera(); camera.camera?.usesOrthographicProjection=true
+        camera.camera?.orthographicScale=0.8; camera.position=SCNVector3(0,6,-15)
+        camera.look(at:SCNVector3(0,0,-15),up:SCNVector3(0,0,-1),localFront:SCNVector3(0,0,-1))
+        world.scene.rootNode.addChildNode(camera)
+        let renderer=SCNRenderer(device:nil,options:nil);renderer.scene=world.scene;renderer.pointOfView=camera
+        // Check rendered pixels, not just node names: a flattened imported mesh
+        // can retain its name/bounds while its visible triangles disappear.
+        let image=try #require(renderer.snapshot(atTime:0,with:CGSize(width:96,height:96),antialiasingMode:.none).cgImage)
+        let context=try #require(CGContext(data:nil,width:96,height:96,bitsPerComponent:8,bytesPerRow:384,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+        context.draw(image,in:CGRect(x:0,y:0,width:96,height:96));let bytes=try #require(context.data).assumingMemoryBound(to:UInt8.self)
+        var sandstone=0
+        for pixel in 0..<(96*96) {
+            let i=pixel*4, r=Int(bytes[i]), g=Int(bytes[i+1]), b=Int(bytes[i+2])
+            if r>g && g>b && r-b>24 { sandstone += 1 }
+        }
+        #expect(sandstone>96*96/3)
+    }
     @Test func upgradedCoinsRenderGoldRedAndBlueForTheirFaceValues() throws {
         let game=game();game.profile.upgrades["coinValue"]=5;game.state.distance=2100
         game.state.segments=[.init(id:1,start:.init(x:0,z:0),distance:2000,length:240,heading:0,turn:.right)]

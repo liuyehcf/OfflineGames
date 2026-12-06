@@ -55,6 +55,7 @@ final class KlondikeGame: ObservableObject {
     @Published var selected: KlondikeSource?
     @Published var hintTarget: KlondikeTarget?
     @Published var paused = false
+    private var collecting = false
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard, initialState: KlondikeState? = nil) {
@@ -176,6 +177,8 @@ final class KlondikeGame: ObservableObject {
     var canAutoFinish: Bool { !state.won && state.stock.isEmpty && state.waste.isEmpty && state.tableau.flatMap({ $0 }).allSatisfy { state.faceUp.contains($0.id) } }
     func autoFinish() {
         guard canAutoFinish, !paused else { return }
+        collecting = true
+        defer { collecting = false; save(); ArcadeStyle.feedback() }
         while !state.won {
             var moved = false
             for column in 0..<7 where !state.tableau[column].isEmpty {
@@ -228,6 +231,6 @@ final class KlondikeGame: ObservableObject {
     private func finishAction(_ message: String) {
         state.started = true; state.moves += 1; selected = nil; hintTarget = nil; state.message = message
         if state.won { state.winBonus = state.elapsed > 30 ? 700000 / state.elapsed : 0; adjust(state.winBonus); state.message = "恭喜！四个花色全部收齐。" }
-        save(); ArcadeStyle.feedback()
+        if !collecting { save(); ArcadeStyle.feedback() }
     }
 }

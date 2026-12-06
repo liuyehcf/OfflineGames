@@ -8,6 +8,8 @@ struct ArcadeView: View {
     @StateObject private var spider: SpiderGame
     @StateObject private var klondike: KlondikeGame
     @StateObject private var town: TripleTownGame
+    @StateObject private var endgame: XiangqiGame
+    @StateObject private var hop: HopGame
     @StateObject private var runner: TempleRunGame
     @AppStorage("haptics") private var haptics = true
     @Environment(\.scenePhase) private var scenePhase
@@ -55,6 +57,8 @@ struct ArcadeView: View {
         _spider = StateObject(wrappedValue: SpiderGame(defaults: defaults, initialState: spiderFixture))
         _klondike = StateObject(wrappedValue: KlondikeGame(defaults: defaults, initialState: klondikeFixture))
         _town = StateObject(wrappedValue: TripleTownGame(defaults: defaults, initialState: townFixture))
+        _endgame = StateObject(wrappedValue: XiangqiGame(defaults: defaults))
+        _hop = StateObject(wrappedValue: HopGame(defaults: defaults))
         _runner = StateObject(wrappedValue: TempleRunGame(defaults: defaults, initialState: runnerFixture))
     }
 
@@ -62,7 +66,7 @@ struct ArcadeView: View {
         NavigationStack {
             GeometryReader { geometry in
                 let landscape=geometry.size.width>geometry.size.height
-                let columns=Array(repeating:GridItem(.flexible(),spacing:16),count:landscape || geometry.size.width>=600 ? 4 : 3)
+                let columns=Array(repeating:GridItem(.flexible(),spacing:16),count:landscape ? 5 : geometry.size.width>=600 ? 4 : 3)
                 ScrollView {
                     VStack(spacing:landscape ? 12 : 22) {
                         HStack(alignment:.center) {
@@ -111,6 +115,12 @@ struct ArcadeView: View {
                             NavigationLink { TempleRunView(game: runner) } label: {
                                 gameTile(title:"神庙逃亡",color:ArcadeStyle.orange,status:"最高 \(runner.profile.bestScore.formatted()) 分",illustration:.runner,compact:landscape)
                             }.accessibilityIdentifier("game.runner")
+                            NavigationLink { XiangqiView(game: endgame) } label: {
+                                gameTile(title:"象棋残局",color:ArcadeStyle.orange,status:"古谱解局",illustration:.endgame,compact:landscape)
+                            }.accessibilityIdentifier("game.endgame")
+                            NavigationLink { HopView(game: hop) } label: {
+                                gameTile(title:"跳一跳",color:ArcadeStyle.purple,status:"按住蓄力，松手起跳",illustration:.hop,compact:landscape)
+                            }.accessibilityIdentifier("game.hop")
                         }.buttonStyle(.plain).accessibilityElement(children:.contain).accessibilityIdentifier("arcade.grid")
                         if !landscape {
                             Label("没有网络，也有好时光。",systemImage:"cloud.sun")
@@ -149,7 +159,7 @@ struct ArcadeView: View {
 }
 
 struct CardArt: View {
-    enum Kind { case sudoku, military, tetris, poker, spider, solitaire, town, runner }
+    enum Kind { case sudoku, military, tetris, poker, spider, solitaire, town, runner, endgame, hop }
     let kind: Kind
     let color: Color
 
@@ -184,6 +194,11 @@ struct CardArt: View {
                     CardFace(card: .init(id: 0, rank: 13, suit: 1)).frame(width: 46, height: 65).rotationEffect(.degrees(-14)).offset(x: -12, y: -5)
                     CardFace(card: .init(id: 1, rank: 14, suit: 0)).frame(width: 46, height: 65).rotationEffect(.degrees(10)).offset(x: 13, y: 8)
                 }
+            case .endgame:
+                Text("帥").font(.system(size:41,weight:.bold,design:.serif)).foregroundStyle(.red)
+                    .frame(width:60,height:60).background(.orange.opacity(0.22),in:Circle()).overlay(Circle().strokeBorder(.brown,lineWidth:2))
+            case .hop:
+                Image(systemName:"figure.jumprope").font(.system(size:44,weight:.semibold)).foregroundStyle(ArcadeStyle.purple)
             case .runner:
                 TempleRunEmblem().frame(width:70,height:80)
             case .town:

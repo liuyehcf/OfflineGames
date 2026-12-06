@@ -291,7 +291,7 @@ final class TripleTownGame: ObservableObject {
             let canEscape = group.contains { cell in TownRules.neighbors(cell).contains { board[$0] == nil || board[$0]?.kind == .ninja && !killed.contains($0) } }
             if !canEscape { killed.formUnion(group) }
         }
-        for index in killed { state.position.board[index] = tile(.tombstone) }
+        for index in killed.sorted() { state.position.board[index] = tile(.tombstone) }
         effect.changed += killed.sorted()
         if !killed.isEmpty { effect.sound = "bear" }
         state.position.score += TownRules.collapse(&state.position.board, at: anchor, merges: &effect.merges)

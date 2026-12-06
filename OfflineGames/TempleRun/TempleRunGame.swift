@@ -113,7 +113,13 @@ struct RunGoal: Identifiable {
 }
 
 final class TempleRunGame: ObservableObject {
-    @Published var state: RunState
+    // Physics advances at 120 Hz; a HUD subscriber does not need a notification
+    // for every individual field assignment inside a simulation substep.
+    var state: RunState { willSet { if !advancing { objectWillChange.send() } } }
+    private var advancing = false
+    private var hudElapsed = 0.0
+    private var pruneDistance = 0.0
+    private let checkpoints = DispatchQueue(label: "OfflineGames.runner.checkpoints", qos: .utility)
     @Published var profile: RunProfile
     @Published var preferTilt: Bool
     @Published var sounds: Bool
@@ -160,14 +166,23 @@ final class TempleRunGame: ObservableObject {
         } else { state=RunState();generate() }
     }
     func save() {
-        LocalSave.write(state,key:"templeRun.run.v1",defaults:defaults)
-        LocalSave.write(profile,key:"templeRun.profile.v1",defaults:defaults)
+        // Explicit saves (pause, purchases, game over) must be durable on return.
+        let snapshot = state, wallet = profile
+        checkpoints.sync { write(snapshot, wallet) }
         defaults.set(preferTilt,forKey:"templeRun.tilt");defaults.set(sounds,forKey:"templeRun.sounds");defaults.set(tiltSensitivity,forKey:"templeRun.tiltSensitivity")
+    }
+    private func write(_ run: RunState, _ wallet: RunProfile) {
+        LocalSave.write(run,key:"templeRun.run.v1",defaults:defaults)
+        LocalSave.write(wallet,key:"templeRun.profile.v1",defaults:defaults)
+    }
+    private func checkpoint() {
+        let snapshot = state, wallet = profile
+        checkpoints.async { self.write(snapshot, wallet) }
     }
     func start(seed:UInt64 = UInt64.random(in:1...UInt64.max)) {
         if state.phase == .running || state.phase == .paused { bankRun() }
         state=RunState();state.random=RunRandom(seed:seed);state.phase = .running;state.elapsed=0;state.message="向上跳跃，向下滑行。转角时左右滑动。"
-        generate();profile.games += 1;saveTime=0;save();emit("start")
+        pruneDistance=0;generate();profile.games += 1;saveTime=0;save();emit("start")
     }
     func pause() { if state.phase == .running { state.phase = .paused };save() }
     func resume() { if state.phase == .paused { state.phase = .running;saveTime=0 } }
@@ -181,7 +196,13 @@ final class TempleRunGame: ObservableObject {
         guard state.phase == .running else { return }
         state.action = .slide;state.actionTime=0;state.slides += 1;emit("slide")
     }
-    func steer(_ value:Double) { guard state.phase == .running else { return };state.targetLateral=max(-Self.laneSpacing,min(Self.laneSpacing,value)) }
+    func steer(_ value:Double, fromMotion:Bool = false) {
+        guard state.phase == .running else { return }
+        let target=max(-Self.laneSpacing,min(Self.laneSpacing,value))
+        guard abs(target-state.targetLateral)>0.001 else { return }
+        // The scene consumes sensor samples immediately; the HUD refreshes on tick.
+        if fromMotion { advancing=true };state.targetLateral=target;if fromMotion { advancing=false }
+    }
     func moveSide(_ side:Int) { steer(state.targetLateral + Double(side) * Self.laneSpacing) }
     func swipe(_ direction:RunTurn) {
         guard state.phase == .running else { return }
@@ -248,13 +269,18 @@ final class TempleRunGame: ObservableObject {
     }
     func tick(_ seconds:Double) {
         guard state.phase == .running,seconds.isFinite,seconds > 0 else { return }
+        advancing = true
+        defer {
+            advancing = false; hudElapsed += min(0.25,seconds)
+            if hudElapsed >= 1.0/15 || state.phase != .running { hudElapsed = 0; objectWillChange.send() }
+        }
         var remaining=min(0.25,seconds)
         while remaining > 0,state.phase == .running {
             let delta=min(1.0/120,remaining);remaining -= delta;step(delta)
         }
         checkGoals()
         saveTime += min(0.25,seconds)
-        if saveTime >= 5 { saveTime=0;save() }
+        if saveTime >= 5 { saveTime=0;checkpoint() }
     }
     private func step(_ delta:Double) {
         let oldDistance=state.distance,currentSegment=segment
@@ -292,11 +318,11 @@ final class TempleRunGame: ObservableObject {
             state.cameraHeading=previous+difference*eased
             if t>=1 { state.cameraPreviousHeading=nil;state.turnTime=nil }
         } else { state.cameraHeading=segment.heading }
-        for pickup in state.pickups where !state.processed.contains(pickup.id) && crossed(pickup.distance,from:oldDistance,to:next) {
+        for pickup in state.pickups where crossed(pickup.distance,from:oldDistance,to:next) && !state.processed.contains(pickup.id) {
             if abs(state.lateral) < 0.5 && abs(jumpHeight+1.1-(pickup.height ?? 1.5)) < 1.0 { state.processed.insert(pickup.id);apply(pickup.kind) }
             else if next > pickup.distance+1 { state.processed.insert(pickup.id) }
         }
-        for coin in state.coins where !state.processed.contains(coin.id) && crossed(coin.distance,from:oldDistance,to:next) {
+        for coin in state.coins where crossed(coin.distance,from:oldDistance,to:next) && !state.processed.contains(coin.id) {
             let magnet=state.power == .magnet
             if magnet || abs(state.lateral-Double(coin.lane)*Self.laneSpacing) < 0.30 && abs((jumpHeight+1)-coin.height) < 1.0 {
                 state.processed.insert(coin.id);state.collected += 1
@@ -321,7 +347,8 @@ final class TempleRunGame: ObservableObject {
             if state.phase != .running { break }
         }
         if state.distance > (state.segments.last?.end ?? 0)-300 { generate() }
-        if state.processed.count > 350 {
+        if state.distance-pruneDistance >= 80 {
+            pruneDistance = state.distance
             let behind=state.distance-35
             state.hazards.removeAll { $0.distance < behind };state.coins.removeAll { $0.distance < behind };state.pickups.removeAll { $0.distance < behind }
             let live=Set(state.hazards.map(\.id)+state.coins.map(\.id)+state.pickups.map(\.id));state.processed.formIntersection(live)
