@@ -1,6 +1,6 @@
 # 口袋游乐场 · OfflineGames
 
-一个使用 SwiftUI 开发的离线 iOS 小游戏合集，现含六个游戏，支持 iPhone 和 iPad（iOS 17+），随设备自动切换横竖屏。没有账号、服务器或第三方依赖。所有游戏规则、纸牌发牌和 AI 决策均在本机运行，进度保存在设备上。
+一个使用 SwiftUI 开发的离线 iOS 小游戏合集，现含七个游戏，支持 iPhone 和 iPad（iOS 17+），随设备自动切换横竖屏。没有账号、服务器或第三方依赖。所有游戏规则、纸牌发牌和 AI 决策均在本机运行，进度保存在设备上。
 
 ![游戏大厅和五个游戏的模拟器界面](docs/preview.png)
 
@@ -13,6 +13,8 @@
 - **蜘蛛纸牌**：与经典纸牌一致的 Windows XP 蓝色标题栏、灰色菜单、绿色牌桌和传统牌面。十列、104 张牌，提供单/双/四花色；左下显示收齐的牌组，右下是五组发牌堆。支持点击或拖动同花色连续牌组、自动翻牌、K 到 A 自动收组、撤销、提示、计分和自动存档。游戏菜单可更换牌背，放大按钮可扩大手机上的牌面。
 
 - **纸牌（Klondike）**：Windows XP 风格的蓝色标题栏、灰色菜单、绿色牌桌和传统 52 张牌面。七列红黑交替降序排列，同花色 A 到 K 收入四个收牌区。支持翻一张/翻三张、手动或自动翻开暗牌、点击选中后点击目标移动、即时单击、双击收牌、撤销、提示、自动完成、标准计分和胜利落牌动画。默认翻三张、手动翻暗牌；进度和选项保存在本机。
+
+- **Triple Town（三重镇）**：经典 6×6 棋盘与左上仓库，草地到三重城堡的完整升级链、四合一超级物件、连锁合成、熊与忍者熊、墓碑与教堂、水晶、机器人、岩石与山峰、宝箱和金币商店。按住可预览，松开落子；熊只随回合移动。卡通森林和建筑为专门绘制的矢量画面，支持横竖屏、本机存档、撤销和打包音效。此离线版本提供无限回合、免费撤销和初始 1000 金币，商店无真实支付；每局按移动版经典库存补充。
 
 蜘蛛纸牌预览：[XP 风格蜘蛛牌桌](docs/spider-xp.png)。
 
@@ -58,3 +60,7 @@ xcodebuild -project OfflineGames.xcodeproj -scheme OfflineGames \
 
 经典纸牌图案使用 public-domain 的传统扑克牌素材，来源见 `OfflineGames/ClassicCards/NOTICE.txt`；可用 `python3 Scripts/fetch-klondike-cards.py` 重新下载。
 斗地主报牌音频采用牌桌称呼：J=勾，Q=圈，K=凯，A=尖；牌面继续显示字母。只重新生成这些录音可运行 `python3 Scripts/generate-doudizhu-audio.py --letters-only`。
+
+三重镇预览：[竖屏小镇](docs/triple-town.png) · [横屏棋盘](docs/triple-town-landscape.png)。
+
+三重镇规则参考：[官方玩法](https://support.spryfox.com/hc/en-us/articles/219104828)、[物件升级链](https://support.spryfox.com/hc/en-us/articles/218503228)、[水晶选择规则](https://support.spryfox.com/hc/en-us/articles/218503198)、[移动版商店库存](https://support.spryfox.com/hc/en-us/articles/218503158)，以及 [经典棋盘与回合算法](https://my.eng.utah.edu/~cs6510/s14/triple-town.html)。按经典移动版处理超级物件和城堡拆除扣分；官方说明不同平台与版本的计分存在差异。结束奖励和初始金币采用本机版本的固定配置。

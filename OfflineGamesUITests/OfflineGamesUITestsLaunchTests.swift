@@ -11,6 +11,7 @@ final class OfflineGamesUITestsLaunchTests: XCTestCase {
         XCTAssertTrue(app.buttons["game.doudizhu"].exists)
         XCTAssertTrue(app.buttons["game.spider"].exists)
         XCTAssertTrue(app.buttons["game.klondike"].exists)
+        XCTAssertTrue(app.buttons["game.town"].exists)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Arcade"; screenshot.lifetime = .keepAlways; add(screenshot)
     }

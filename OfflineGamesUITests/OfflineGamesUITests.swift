@@ -388,6 +388,67 @@ final class OfflineGamesUITests: XCTestCase {
         XCTAssertTrue(field.label.contains("10×20"))
     }
 
+    @MainActor
+    func testTripleTownMergeStoreUndoAndRestore() throws {
+        let app = launchApp(townFixture: try townFixture())
+        openGame(app, identifier: "game.town")
+        let target = app.buttons["town.cell.8"]
+        XCTAssertTrue(target.waitForExistence(timeout: 10));target.tap()
+        let merged = expectation(for:NSPredicate(format:"value == %@","bush"),evaluatedWith:target)
+        wait(for:[merged],timeout:5)
+        XCTAssertEqual(app.buttons["town.cell.1"].value as? String,"empty")
+        XCTAssertEqual(app.buttons["town.cell.7"].value as? String,"empty")
+        let turn = app.staticTexts["town.turn"].label
+        app.buttons["town.cell.0"].tap()
+        let stored = expectation(for:NSPredicate(format:"value != %@","empty"),evaluatedWith:app.buttons["town.cell.0"])
+        wait(for:[stored],timeout:5)
+        XCTAssertEqual(app.staticTexts["town.turn"].label,turn)
+        app.buttons["town.undo"].tap()
+        XCTAssertEqual(app.buttons["town.cell.0"].value as? String,"empty")
+        attach(app,name:"Triple Town classic town")
+        app.terminate();app.launchEnvironment.removeValue(forKey:"OFFLINE_GAMES_UI_TEST_TOWN_STATE");app.launch();openGame(app,identifier:"game.town")
+        XCTAssertTrue(app.buttons["town.cell.8"].waitForExistence(timeout:10))
+        XCTAssertEqual(app.buttons["town.cell.8"].value as? String,"bush")
+        app.buttons["town.undo"].tap()
+        XCTAssertEqual(app.buttons["town.cell.1"].value as? String,"grass")
+        XCTAssertEqual(app.buttons["town.cell.7"].value as? String,"grass")
+    }
+
+    @MainActor
+    func testTripleTownCrystalShopAndLandscape() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launchApp(townFixture:try townFixture())
+        openGame(app,identifier:"game.town")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let window=app.windows.firstMatch
+        let rotation=expectation(for:NSPredicate { _,_ in let frame=window.frame;return frame.width>frame.height },evaluatedWith:window)
+        wait(for:[rotation],timeout:15)
+        XCTAssertTrue(app.buttons["town.cell.35"].isHittable)
+        XCTAssertTrue(app.buttons["town.shop"].isHittable)
+        attach(app,name:"Triple Town Landscape")
+        app.buttons["town.shop"].tap()
+        XCTAssertTrue(app.buttons["town.buy.crystal"].waitForExistence(timeout:5));app.buttons["town.buy.crystal"].tap()
+        XCTAssertTrue(app.staticTexts["town.current"].label.contains("水晶"))
+        app.buttons["town.cell.8"].tap()
+        let merged=expectation(for:NSPredicate(format:"value == %@","bush"),evaluatedWith:app.buttons["town.cell.8"])
+        wait(for:[merged],timeout:5)
+        app.buttons["town.guide"].tap()
+        XCTAssertTrue(app.staticTexts["三个相邻，长成一座城"].waitForExistence(timeout:5))
+        app.buttons["完成"].tap()
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(app.buttons["town.cell.0"].isHittable)
+    }
+
+    private func townFixture() throws -> String {
+        var board:[Any]=Array(repeating:NSNull(),count:36)
+        for (index,kind) in [(1,"grass"),(7,"grass"),(15,"tree"),(18,"hut"),(24,"bear"),(27,"rock"),(31,"bush")] {
+            board[index] = ["kind":kind,"id":index,"superObject":false]
+        }
+        let position:[String:Any] = ["board":board,"current":"grass","reserve":[],"random":["state":42],"serial":35,
+            "score":0,"coins":3000,"turns":0,"stock":["grass":7,"bush":7,"tree":7,"crystal":4,"bot":4],"finished":false,"message":"三个草地，合成一片灌木。"]
+        return String(decoding:try JSONSerialization.data(withJSONObject:["position":position,"history":[]]),as:UTF8.self)
+    }
+
     private func klondikeFixture(nearWin: Bool = false) throws -> String {
         func card(_ id: Int) -> [String: Int] { ["id": id, "rank": id % 13 + 1, "suit": id / 13] }
         let tableau = nearWin ? [[12], [25], [38], [51], [], [], []] : [[24, 36], [12], [], [], [], [], []]
@@ -441,11 +502,12 @@ final class OfflineGamesUITests: XCTestCase {
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 
-    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil, doudizhuFixture: String? = nil, effectPreview: Bool = false, klondikeFixture: String? = nil, militaryFreezeAI: Bool = false, tetrisFixture: String? = nil) -> XCUIApplication {
+    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil, doudizhuFixture: String? = nil, effectPreview: Bool = false, klondikeFixture: String? = nil, militaryFreezeAI: Bool = false, tetrisFixture: String? = nil, townFixture: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_STORAGE"] = "OfflineGamesUITests.\(UUID().uuidString)"
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_MILITARY_STATE"] = militaryFixture
         if militaryFreezeAI { app.launchEnvironment["OFFLINE_GAMES_UI_TEST_MILITARY_FREEZE_AI"] = "1" }
+        app.launchEnvironment["OFFLINE_GAMES_UI_TEST_TOWN_STATE"] = townFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_TETRIS_STATE"] = tetrisFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_SPIDER_STATE"] = spiderFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_DOUDIZHU_STATE"] = doudizhuFixture
