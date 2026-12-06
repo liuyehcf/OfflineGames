@@ -1,0 +1,5 @@
+Temple Run character meshes, animations, scenery, textures and coin artwork: copyright Imangi Studios.
+Reference resources from the publicly accessible Temple Run browser edition at https://jamesland.org/flash/Games/TempleRun/temple-run/ .
+These are original game art resources, not original artwork by OfflineGames.
+The SceneKit importer and OfflineGames gameplay code are implemented separately.
+Do not present these resources as independently authored assets.

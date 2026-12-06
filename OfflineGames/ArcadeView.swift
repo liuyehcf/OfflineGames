@@ -8,6 +8,7 @@ struct ArcadeView: View {
     @StateObject private var spider: SpiderGame
     @StateObject private var klondike: KlondikeGame
     @StateObject private var town: TripleTownGame
+    @StateObject private var runner: TempleRunGame
     @AppStorage("haptics") private var haptics = true
     @Environment(\.scenePhase) private var scenePhase
 
@@ -19,6 +20,7 @@ struct ArcadeView: View {
         var doudizhuFixture: DoudizhuState?
         var klondikeFixture: KlondikeState?
         var townFixture: TownState?
+        var runnerFixture: RunState?
         #if DEBUG
         if let suite = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_STORAGE"],
            let testDefaults = UserDefaults(suiteName: suite) {
@@ -35,6 +37,9 @@ struct ArcadeView: View {
             if let fixture = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_DOUDIZHU_STATE"] {
                 doudizhuFixture = try? JSONDecoder().decode(DoudizhuState.self, from: Data(fixture.utf8))
             }
+            if let fixture = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_RUNNER_STATE"] {
+                runnerFixture = try? JSONDecoder().decode(RunState.self, from: Data(fixture.utf8))
+            }
             if let fixture = ProcessInfo.processInfo.environment["OFFLINE_GAMES_UI_TEST_TOWN_STATE"] {
                 townFixture = try? JSONDecoder().decode(TownState.self, from: Data(fixture.utf8))
             }
@@ -50,6 +55,7 @@ struct ArcadeView: View {
         _spider = StateObject(wrappedValue: SpiderGame(defaults: defaults, initialState: spiderFixture))
         _klondike = StateObject(wrappedValue: KlondikeGame(defaults: defaults, initialState: klondikeFixture))
         _town = StateObject(wrappedValue: TripleTownGame(defaults: defaults, initialState: townFixture))
+        _runner = StateObject(wrappedValue: TempleRunGame(defaults: defaults, initialState: runnerFixture))
     }
 
     var body: some View {
@@ -110,6 +116,11 @@ struct ArcadeView: View {
                                  status: town.state.position.turns > 0 ? "继续建设 · \(town.state.position.score.formatted()) 分" : "开始建设", illustration: .town)
                     }.accessibilityIdentifier("game.town")
 
+                    NavigationLink { TempleRunView(game: runner) } label: {
+                        gameCard(title: "神庙逃亡", subtitle: "夺走神像，逃离丛林", tag: "Temple Run · 初代跑酷", color: ArcadeStyle.orange,
+                                 status: "最高 \(runner.profile.bestScore.formatted()) 分", illustration: .runner)
+                    }.accessibilityIdentifier("game.runner")
+
                     HStack {
                         Image(systemName: "cloud.sun")
                         Text("没有网络，也有好时光。")
@@ -124,7 +135,7 @@ struct ArcadeView: View {
         .tint(ArcadeStyle.purple)
         .preferredColorScheme(.light)
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { sudoku.save(); tetris.pause(); military.save(); doudizhu.paused = true; doudizhu.save(); spider.save(); klondike.save(); town.save() }
+            if phase != .active { sudoku.save(); tetris.pause(); military.save(); doudizhu.paused = true; doudizhu.save(); spider.save(); klondike.save(); town.save(); runner.pause() }
         }
     }
 
@@ -149,7 +160,7 @@ struct ArcadeView: View {
 }
 
 struct CardArt: View {
-    enum Kind { case sudoku, military, tetris, poker, spider, solitaire, town }
+    enum Kind { case sudoku, military, tetris, poker, spider, solitaire, town, runner }
     let kind: Kind
     let color: Color
 
@@ -185,6 +196,8 @@ struct CardArt: View {
                     CardFace(card: .init(id: 0, rank: 17, suit: 1)).frame(width: 46, height: 65).rotationEffect(.degrees(-14)).offset(x: -12, y: -5)
                     CardFace(card: .init(id: 1, rank: 14, suit: 0)).frame(width: 46, height: 65).rotationEffect(.degrees(10)).offset(x: 13, y: 8)
                 }
+            case .runner:
+                TempleRunEmblem().frame(width:70,height:80)
             case .town:
                 ZStack {
                     TownObjectView(kind: .tree).frame(width: 54, height: 66).offset(x: -20, y: -13)

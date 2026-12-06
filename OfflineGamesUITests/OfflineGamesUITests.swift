@@ -449,6 +449,130 @@ final class OfflineGamesUITests: XCTestCase {
         return String(decoding:try JSONSerialization.data(withJSONObject:["position":position,"history":[]]),as:UTF8.self)
     }
 
+    @MainActor
+    func testTempleRunMovesPausesAndRestores() throws {
+        let app=launchApp(runnerFixture:try runnerFixture())
+        openGame(app,identifier:"game.runner")
+        XCTAssertTrue(app.buttons["runner.start"].waitForExistence(timeout:10));app.buttons["runner.start"].tap()
+        let distance=app.staticTexts["runner.distance"],before=distance.label
+        let moving=expectation(for:NSPredicate(format:"label != %@",before),evaluatedWith:distance)
+        wait(for:[moving],timeout:5)
+        app.buttons["runner.pause"].tap();let paused=distance.label
+        XCTAssertTrue(app.buttons["runner.start"].waitForExistence(timeout:5))
+        attach(app,name:"Temple Run paused 3D temple")
+        XCTAssertEqual(distance.label,paused)
+        app.terminate();app.launchEnvironment.removeValue(forKey:"OFFLINE_GAMES_UI_TEST_RUNNER_STATE");app.launch();openGame(app,identifier:"game.runner")
+        XCTAssertTrue(app.buttons["runner.start"].waitForExistence(timeout:10));XCTAssertEqual(app.staticTexts["runner.distance"].label,paused)
+    }
+
+    @MainActor
+    func testTempleRunControlsTurnAndLandscape() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app=launchApp(runnerFixture:try runnerFixture(phase:"running",distance:24),runnerFreeze:true)
+        openGame(app,identifier:"game.runner")
+        let scene=app.descendants(matching:.any)["runner.scene"]
+        XCTAssertTrue(app.buttons["runner.jump"].waitForExistence(timeout:10))
+        app.buttons["runner.jump"].tap();XCTAssertTrue((scene.value as? String)?.contains("跳跃") == true)
+        app.buttons["runner.slide"].tap();XCTAssertTrue((scene.value as? String)?.contains("滑行") == true)
+        app.buttons["runner.right"].tap();XCTAssertTrue((scene.value as? String)?.contains("向右") == true)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let window=app.windows.firstMatch
+        let rotated=expectation(for:NSPredicate { _,_ in let frame=window.frame;return frame.width>frame.height },evaluatedWith:window)
+        wait(for:[rotated],timeout:15)
+        XCTAssertTrue(app.buttons["runner.jump"].isHittable);XCTAssertTrue(app.buttons["runner.pause"].isHittable)
+        attach(app,name:"Temple Run Landscape 3D jungle")
+        app.terminate()
+        let corner=launchApp(runnerFixture:try runnerFixture(phase:"running",distance:159),runnerFreeze:true)
+        openGame(corner,identifier:"game.runner")
+        corner.buttons["runner.left"].tap()
+        XCTAssertTrue(corner.staticTexts["runner.result"].waitForExistence(timeout:5))
+        XCTAssertTrue(corner.staticTexts["runner.result"].label.contains("转错"))
+    }
+
+    @MainActor
+    func testTempleRunClassicGesturesWithoutButtons() throws {
+        let app=launchApp(runnerFixture:try runnerFixture(phase:"running",distance:24),runnerFreeze:true,runnerButtons:false)
+        openGame(app,identifier:"game.runner")
+        let scene=app.descendants(matching:.any)["runner.scene"]
+        XCTAssertTrue(scene.waitForExistence(timeout:10));XCTAssertFalse(app.buttons["runner.jump"].exists)
+        attach(app,name:"Temple Run original-style portrait")
+        scene.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.7)).press(forDuration:0.05,thenDragTo:scene.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.4)))
+        XCTAssertTrue((scene.value as? String)?.contains("跳跃") == true)
+        scene.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.4)).press(forDuration:0.05,thenDragTo:scene.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.7)))
+        XCTAssertTrue((scene.value as? String)?.contains("滑行") == true)
+    }
+
+    @MainActor
+    func testTempleRunLiveSwipesTraverseLeftAndRightCorners() throws {
+        for firstTurn in [1,-1] {
+            let app=launchApp(runnerFixture:try runnerCornerFixture(firstTurn:firstTurn),runnerButtons:false)
+            openGame(app,identifier:"game.runner")
+            let scene=app.descendants(matching:.any)["runner.scene"]
+            XCTAssertTrue(app.buttons["runner.start"].waitForExistence(timeout:10))
+            app.buttons["runner.start"].tap()
+            func swipe(_ turn:Int) {
+                if turn>0 { scene.swipeRight(velocity:.fast) } else { scene.swipeLeft(velocity:.fast) }
+            }
+            swipe(firstTurn)
+            let first=expectation(for:NSPredicate { _,_ in (scene.value as? String)?.contains("已通过 1 个路口") == true },evaluatedWith:scene)
+            wait(for:[first],timeout:4)
+            XCTAssertFalse(app.staticTexts["runner.result"].exists)
+            // XCTest snapshots can take longer than the turn window. Schedule
+            // the second swipe using the live distance, without freezing the run.
+            let label=app.staticTexts["runner.distance"].label
+            let distance=Double(label.components(separatedBy:" 米")[0]) ?? 80
+            let delay=max(0,(111-distance)/13.1-0.25)
+            Thread.sleep(forTimeInterval:delay)
+            swipe(-firstTurn)
+            let second=expectation(for:NSPredicate { _,_ in (scene.value as? String)?.contains("已通过 2 个路口") == true },evaluatedWith:scene)
+            wait(for:[second],timeout:4)
+            XCTAssertFalse(app.staticTexts["runner.result"].exists)
+            XCTAssertTrue((scene.value as? String)?.contains(firstTurn>0 ? "已左转" : "已右转") == true)
+            app.buttons["runner.pause"].tap()
+            attach(app,name:firstTurn>0 ? "Temple Run live right then left swipe" : "Temple Run live left then right swipe")
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testTempleRunOriginalObstacleAndPickupArtwork() throws {
+        for (index,kind) in ["magnet","shield","boost","megaCoin"].enumerated() {
+            var state=try JSONSerialization.jsonObject(with:Data(runnerFixture(phase:"running",distance:24).utf8)) as! [String:Any]
+            let hazardKinds=["largeRoot","gate","fire","brokenPath"]
+            state["hazards"]=[["id":9,"kind":hazardKinds[index],"distance":42,"lane":1]]
+            state["coins"]=(0..<15).map { ["id":100+$0,"distance":27+Double($0)*0.65,"lane":-1,"height":0.5] as [String:Any] }
+            state["pickups"]=[["id":10,"distance":35,"kind":kind,"height":2.5]]
+            let fixture=String(decoding:try JSONSerialization.data(withJSONObject:state),as:UTF8.self)
+            let app=launchApp(runnerFixture:fixture,runnerFreeze:true,runnerButtons:false)
+            openGame(app,identifier:"game.runner")
+            XCTAssertTrue(app.descendants(matching:.any)["runner.scene"].waitForExistence(timeout:10))
+            attach(app,name:"Temple Run original art \(kind)")
+            app.terminate()
+        }
+    }
+
+    private func runnerCornerFixture(firstTurn:Int) throws -> String {
+        var state=try JSONSerialization.jsonObject(with:Data(runnerFixture(phase:"paused",distance:64).utf8)) as! [String:Any]
+        let heading=Double(firstTurn) * .pi/2
+        state["segments"]=[
+            ["id":1,"start":["x":0,"z":0],"distance":0,"length":80,"heading":0,"turn":firstTurn,"junction":false],
+            ["id":2,"start":["x":0,"z":-80],"distance":80,"length":40,"heading":heading,"turn":-firstTurn,"junction":false],
+            ["id":3,"start":["x":40*firstTurn,"z":-80],"distance":120,"length":160,"heading":0,"turn":1,"junction":false]
+        ] as [[String:Any]]
+        state["turnsMade"]=0
+        return String(decoding:try JSONSerialization.data(withJSONObject:state),as:UTF8.self)
+    }
+
+    private func runnerFixture(phase:String="paused",distance:Double=0) throws -> String {
+        let state:[String:Any] = ["phase":phase,"session":UUID().uuidString,"random":["seed":7],
+            "segments":[["id":1,"start":["x":0,"z":0],"distance":0,"length":160,"heading":0,"turn":1]],
+            "hazards":phase == "running" ? [["id":9,"kind":"largeRoot","distance":55,"lane":0]] : [],"coins":phase == "running" ? [["id":2,"distance":26,"lane":0,"height":1],["id":3,"distance":30,"lane":0,"height":1],["id":4,"distance":34,"lane":0,"height":1]] : [],"pickups":phase == "running" ? [["id":10,"distance":42,"kind":"magnet"]] : [],"processed":[],"serial":10,"distance":distance,"lateral":0,"targetLateral":0,
+            "action":"run","actionTime":0,"chaseTime":0,"slowTime":0,"powerTime":0,"wingTime":0,"cameraHeading":0,
+            "collected":0,"coinsEarned":0,"bonusMeter":0,"bonusFills":0,"bonusScore":0,"trips":0,"jumps":0,"slides":0,
+            "revives":0,"powerCounts":[:],"banked":false,"message":"逃离神庙","deathReason":""]
+        return String(decoding:try JSONSerialization.data(withJSONObject:state),as:UTF8.self)
+    }
+
     private func klondikeFixture(nearWin: Bool = false) throws -> String {
         func card(_ id: Int) -> [String: Int] { ["id": id, "rank": id % 13 + 1, "suit": id / 13] }
         let tableau = nearWin ? [[12], [25], [38], [51], [], [], []] : [[24, 36], [12], [], [], [], [], []]
@@ -502,11 +626,13 @@ final class OfflineGamesUITests: XCTestCase {
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 
-    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil, doudizhuFixture: String? = nil, effectPreview: Bool = false, klondikeFixture: String? = nil, militaryFreezeAI: Bool = false, tetrisFixture: String? = nil, townFixture: String? = nil) -> XCUIApplication {
+    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil, doudizhuFixture: String? = nil, effectPreview: Bool = false, klondikeFixture: String? = nil, militaryFreezeAI: Bool = false, tetrisFixture: String? = nil, townFixture: String? = nil, runnerFixture: String? = nil, runnerFreeze: Bool = false, runnerButtons: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_STORAGE"] = "OfflineGamesUITests.\(UUID().uuidString)"
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_MILITARY_STATE"] = militaryFixture
         if militaryFreezeAI { app.launchEnvironment["OFFLINE_GAMES_UI_TEST_MILITARY_FREEZE_AI"] = "1" }
+        app.launchEnvironment["OFFLINE_GAMES_UI_TEST_RUNNER_STATE"] = runnerFixture
+        if runnerFreeze { app.launchEnvironment["OFFLINE_GAMES_UI_TEST_RUNNER_FREEZE"] = "1"; if runnerButtons { app.launchEnvironment["OFFLINE_GAMES_UI_TEST_RUNNER_BUTTONS"] = "1" } }
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_TOWN_STATE"] = townFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_TETRIS_STATE"] = tetrisFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_SPIDER_STATE"] = spiderFixture
