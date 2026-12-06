@@ -51,15 +51,8 @@ struct TowerView: View {
                         Canvas { ctx,size in TowerStage(run:r,time:t,reduced:reduced).draw(ctx,size) }
                     }.contentShape(Rectangle()).onTapGesture { release() }
                     .accessibilityElement(children:.ignore).accessibilityLabel("点击松开吊钩").accessibilityAddTraits(.isButton).accessibilityAction { release() }.accessibilityIdentifier("tower.stage")
-                    VStack {
-                        HStack { Label(r.cityMode ? "\(r.height)/\(r.kind.goal) 层" : "\(r.height) 层",systemImage:"building.2").accessibilityElement(children:.ignore).accessibilityLabel("\(r.height) 层").accessibilityIdentifier("tower.height");Spacer();Label("\(r.residents)",systemImage:"person.2.fill");Label("\(r.lives)",systemImage:"heart.fill").foregroundStyle(.yellow) }
-                        .font(.headline.monospacedDigit()).padding(10).background(navy.opacity(0.84),in:RoundedRectangle(cornerRadius:9))
-                        TimelineView(.periodic(from:.now,by:0.12)) { _ in
-                            let left=max(0,r.comboEnd-game.elapsed(at:now))
-                            if left>0 && game.screen == .construction { ProgressView(value:min(5,left),total:5).tint(.yellow).frame(width:126).accessibilityLabel("连击倒计时") }
-                        }
-                        Spacer();Text(r.message).font(.subheadline.bold()).multilineTextAlignment(.center).padding(8).background(navy.opacity(0.78),in:Capsule())
-                    }.foregroundStyle(.white).padding(12).allowsHitTesting(false)
+                    TowerStatus(run:r,playing:game.screen == .construction,elapsed:{ game.elapsed(at:now) })
+                        .padding(.horizontal,10).padding(.vertical,7).allowsHitTesting(false)
                     if game.screen != .construction {
                         VStack(spacing:12) {
                             Text(game.screen == .paused ? "施工暂停" : r.roof ? "新楼封顶" : "施工结束").font(.title.bold())
@@ -83,7 +76,7 @@ struct TowerView: View {
                 Button("返回游戏大厅") { game.home(at:now);audio.stop();dismiss() }
             } label:{Image(systemName:"ellipsis.circle")}.accessibilityLabel("摩天楼菜单")
         }
-        .sheet(isPresented:$help) { RulesSheet(title:"都市摩天楼",rules:["看准吊臂摆动，轻点场地或按键盘 5 释放楼层。楼层不会被裁短；落点越偏，楼身晃动越大。错过楼顶三次结束施工。", "快速叠楼不限层数。完美对齐可延长连击时间，在计时条消失前继续落层能吸引更多居民。", "建设城市：蓝、红、绿、金四种楼分别叠到 10、20、30、40 层，再吊上屋顶。成功封顶奖励人口；提前用完机会，可安置已建成的楼层。", "在 5×5 地图选址：蓝楼不限；红楼旁要有蓝楼；绿楼旁要有红、蓝楼；金楼旁要有红、绿、蓝楼。只计算上下左右四邻。替换旧楼时总人口按差额更新。", "离开或进入后台自动暂停施工，当前楼、连击剩余时间和城市都保存在本机。"] ) }
+        .sheet(isPresented:$help) { RulesSheet(title:"都市摩天楼",rules:["看准吊臂摆动，轻点场地或按键盘 5 释放楼层。楼块至少压住下层约一半才会落稳；落点越偏，楼身晃动越大。错过楼顶三次结束施工。", "快速叠楼不限层数。完美对齐可延长连击时间，在计时条消失前继续落层能吸引更多居民。", "建设城市：蓝、红、绿、金四种楼分别叠到 10、20、30、40 层，再吊上屋顶。成功封顶奖励人口；提前用完机会，可安置已建成的楼层。", "在 5×5 地图选址：蓝楼不限；红楼旁要有蓝楼；绿楼旁要有红、蓝楼；金楼旁要有红、绿、蓝楼。只计算上下左右四邻。替换旧楼时总人口按差额更新。", "离开或进入后台自动暂停施工，当前楼、连击剩余时间和城市都保存在本机。"] ) }
         .alert(item:$confirmation) { choice in
             switch choice {
             case .discard:
@@ -120,10 +113,12 @@ struct TowerView: View {
                     } label:{ VStack(spacing:1) {
                         TowerLotDrawing(building:lot,highlighted:legal).frame(height:36)
                         Text(lot.map { "\($0.residents)人" } ?? "\(i+1)").font(.caption2.monospacedDigit())
-                    }.frame(maxWidth:.infinity,minHeight:41).background(legal ? Color.yellow.opacity(0.55) : .white.opacity(0.56),in:RoundedRectangle(cornerRadius:5)) }
+                    }.frame(maxWidth:.infinity,minHeight:41).foregroundStyle(navy)
+                        .background(legal ? Color(red:0.99,green:0.87,blue:0.41) : Color(red:0.77,green:0.84,blue:0.56))
+                        .overlay { Rectangle().strokeBorder(navy.opacity(0.55),lineWidth:1).allowsHitTesting(false) } }
                     .buttonStyle(.plain).disabled(game.state.pending != nil && !legal).accessibilityLabel("地块\(i+1)，\(lot?.kind.name ?? "空地")").accessibilityIdentifier("tower.lot.\(i)")
                 }
-            }.padding(6).background(navy.opacity(0.17),in:RoundedRectangle(cornerRadius:8))
+            }.padding(6).background(Color(red:0.31,green:0.38,blue:0.36))
             if game.state.pending == nil {
                 ForEach(TowerKind.allCases,id:\.self) { kind in
                     Button { _=game.start(kind,city:true,at:now) } label:{ HStack { Image(systemName:"building.2.fill").foregroundStyle(kind.wall);Text(kind.name);Spacer();Text(game.state.city.population<kind.unlock ? "\(kind.unlock) 人解锁" : "\(kind.goal) 层").font(.caption) } }.disabled(!game.canBuild(kind)).accessibilityIdentifier("tower.build."+kind.rawValue)
@@ -131,5 +126,53 @@ struct TowerView: View {
             } else { Button("放弃待安置楼房",role:.destructive) {confirmation = .discard} }
             Button("返回主菜单") { game.home(at:now) }.buttonStyle(.bordered)
         }.padding(14).frame(maxWidth:500).frame(maxWidth:.infinity) }
+    }
+}
+
+private struct TowerStatus: View {
+    let run:TowerRun, playing:Bool, elapsed:()->Double
+    private let ink=Color(red:0.14,green:0.19,blue:0.24)
+    private let gold=Color(red:1,green:0.82,blue:0.33)
+    private let paper=Color(red:1,green:0.95,blue:0.77)
+
+    var body:some View {
+        VStack(spacing:5) {
+            if playing && run.comboEnd>0 {
+                TimelineView(.periodic(from:.now,by:0.08)) { _ in
+                    let left=min(1,max(0,(run.comboEnd-elapsed())/5))
+                    if left>0 {
+                        HStack(spacing:4) {
+                            Image(systemName:"star.fill").foregroundStyle(gold)
+                            ZStack(alignment:.leading) {
+                                Rectangle().fill(ink.opacity(0.7)).frame(width:126,height:7)
+                                Rectangle().fill(gold).frame(width:126*left,height:5)
+                            }.overlay { Rectangle().strokeBorder(paper,lineWidth:1) }
+                            Text("×\(run.chain)").foregroundStyle(paper)
+                        }.font(.system(.caption2,design:.monospaced).bold())
+                            .padding(.horizontal,6).padding(.vertical,4).background(ink)
+                            .accessibilityElement(children:.ignore).accessibilityLabel("连击倒计时")
+                    }
+                }
+            }
+            Spacer(minLength:0)
+            HStack(alignment:.bottom,spacing:5) {
+                Label(run.cityMode ? "\(run.height)/\(run.kind.goal) 层" : "\(run.height) 层",systemImage:"building.fill")
+                    .padding(.horizontal,6).padding(.vertical,3).background(paper).foregroundStyle(ink)
+                    .overlay { Rectangle().strokeBorder(ink,lineWidth:1) }
+                    .accessibilityElement(children:.ignore).accessibilityLabel("\(run.height) 层").accessibilityIdentifier("tower.height")
+                VStack(spacing:1) {
+                    ForEach((0..<3).reversed(),id:\.self) { i in
+                        Rectangle().fill(i<run.lives ? run.kind.trim : ink)
+                            .frame(width:9,height:6).overlay { Rectangle().strokeBorder(ink,lineWidth:1) }
+                    }
+                }.accessibilityElement(children:.ignore).accessibilityLabel("剩余 \(run.lives) 次机会")
+                Spacer(minLength:0)
+                Label("\(run.residents)",systemImage:"person.fill").padding(.horizontal,6).padding(.vertical,3)
+                    .background(ink).foregroundStyle(paper).overlay { Rectangle().strokeBorder(gold,lineWidth:1) }
+                    .accessibilityLabel("\(run.residents) 位居民")
+            }.font(.system(.caption,design:.monospaced).bold())
+            Text(run.message).font(.caption2.bold()).multilineTextAlignment(.center).lineLimit(2)
+                .foregroundStyle(paper).padding(.horizontal,6).padding(.vertical,3).background(ink)
+        }
     }
 }

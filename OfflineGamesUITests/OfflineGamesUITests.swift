@@ -20,6 +20,8 @@ final class OfflineGamesUITests: XCTestCase {
 
     @MainActor
     func testTowerQuickDropPauseRestoreAndCityConstruction() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .portrait
         let app=launchApp();openGame(app,identifier:"game.tower")
         app.buttons["tower.quick"].tap();let stage=app.descendants(matching:.any)["tower.stage"]
         XCTAssertTrue(stage.waitForExistence(timeout:8));stage.tap()
@@ -32,6 +34,11 @@ final class OfflineGamesUITests: XCTestCase {
         app.buttons["tower.city"].tap();XCTAssertTrue(app.buttons["tower.build.blue"].isHittable);XCTAssertFalse(app.buttons["tower.build.gold"].isEnabled)
         attach(app,name:"Tower city lots")
         app.buttons["tower.build.blue"].tap();XCTAssertTrue(stage.waitForExistence(timeout:5))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let rotated=expectation(for:NSPredicate { _,_ in stage.frame.width>stage.frame.height },evaluatedWith:stage)
+        wait(for:[rotated],timeout:10);stage.tap()
+        let cityLanded=expectation(for:NSPredicate(format:"label CONTAINS '1 层'"),evaluatedWith:height)
+        wait(for:[cityLanded],timeout:4);attach(app,name:"Tower city construction landscape")
     }
 
     @MainActor

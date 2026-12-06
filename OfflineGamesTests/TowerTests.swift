@@ -19,6 +19,39 @@ struct TowerTests {
         }
         let afterFinish=r.release(at:now);#expect(r.finished && !afterFinish)
     }
+    @Test func narrowFloorsKeepClearanceInPortraitAndLandscape() {
+        let portrait=CGSize(width:402,height:730), landscape=CGSize(width:780,height:310)
+        #expect(abs(TowerStage.floorWidth(in:portrait)/portrait.width-0.16)<0.001)
+        #expect(abs(TowerStage.floorWidth(in:landscape)/landscape.height-0.18)<0.001)
+    }
+    @Test func firstDropIsForgivingButLaterFloorsNeedNearlyHalfOverlap() throws {
+        var r=TowerRun(kind:.blue,cityMode:false)
+        let t=0.84
+        #expect(abs(r.crane(at:t))>1)
+        let released=r.release(at:t);#expect(released)
+        let first=try #require(r.drop);#expect(!first.miss);r.resolve(first)
+        for direction in [-1.0,1.0] {
+            var inside=r,outside=r
+            let hit=try dropTime(inside,after:1.3,error:direction*0.53)
+            let miss=try dropTime(outside,after:1.3,error:direction*0.61)
+            let releasedInside=inside.release(at:hit), releasedOutside=outside.release(at:miss)
+            #expect(releasedInside && releasedOutside)
+            #expect(inside.drop?.miss==false && outside.drop?.miss==true)
+        }
+    }
+    @Test func savedDropKeepsItsOriginalJudgementAcrossTheCalibration() throws {
+        let defaults=store()
+        var r=TowerRun(kind:.blue,cityMode:false)
+        r.height=1;r.floors=[.init(number:1,x:0)];r.clock=1.1
+        let d=TowerDrop(id:UUID(),time:1,x:0.67,miss:false)
+        r.drop=d
+        var old=TowerSave();old.run=r
+        LocalSave.write(old,key:"tower.city.v1",defaults:defaults)
+        let restored=TowerGame(defaults:defaults);restored.resume(at:10)
+        #expect(restored.state.run?.drop==d)
+        #expect(restored.settle(d,at:10.3))
+        #expect(restored.state.run?.height==2 && restored.state.run?.lives==3)
+    }
     @Test func centreDropsExtendATimedComboButItsBonusExpires() throws {
         var r=TowerRun(kind:.blue,cityMode:false);_=r.release(at:0);r.resolve(try #require(r.drop))
         let hit=try dropTime(r,after:0.4);_=r.release(at:hit);r.resolve(try #require(r.drop));#expect(r.chain==1)

@@ -28,6 +28,8 @@ struct TowerDrop: Identifiable, Codable, Equatable {
 }
 struct TowerRun: Codable {
     static let fallDuration = 0.36
+    // Horizontal distances are in whole floor widths. A landing needs 44% overlap.
+    static let landingTolerance = 0.56
     let kind: TowerKind, cityMode: Bool
     var height=0, lives=3, residents=0, chain=0
     var clock=0.0, comboEnd=0.0, instability=0.0, landedAt = -1.0
@@ -42,15 +44,16 @@ struct TowerRun: Codable {
         let amplitude=min(0.47,Double(height)*0.006 + instability*0.32)
         return sin(t*(1.8+instability*0.45))*amplitude*min(1,Double(floor)/Double(max(1,height)))
     }
+    var swingAmplitude:Double { 1.12 + min(0.22,Double(height)*0.006) }
     func crane(at t:Double) -> Double {
-        topX + sin(swingAngle(at:t))*1.04
+        topX + sin(swingAngle(at:t))*swingAmplitude
     }
     private func swingAngle(at t:Double) -> Double { swingPhase+(t-swingSince)*(1.85+min(0.95,Double(height)*0.019)) }
     func top(at t:Double) -> Double { topX+sway(height,at:t) }
     mutating func release(at t:Double) -> Bool {
         guard !finished,drop == nil else { return false }
         let x=crane(at:t), offset=x-top(at:t+Self.fallDuration)
-        drop=TowerDrop(id:UUID(),time:t,x:x,miss:height>0 && abs(offset)>0.72)
+        drop=TowerDrop(id:UUID(),time:t,x:x,miss:height>0 && abs(offset)>Self.landingTolerance)
         return true
     }
     mutating func resolve(_ falling:TowerDrop) {
@@ -61,7 +64,7 @@ struct TowerRun: Codable {
             lives -= 1;chain=0;comboEnd=0;message=lives==0 ? "施工结束" : "楼层落空 · 还有 \(lives) 次机会";finished = lives==0;return
         }
         let offset=height==0 ? 0 : falling.x-top(at:hit), perfect=height>0 && abs(offset)<=0.085
-        let accuracy=max(0,1-abs(offset)/0.72)
+        let accuracy=max(0,1-abs(offset)/Self.landingTolerance)
         if hit>=comboEnd { chain=0 }
         if perfect { comboEnd=min(hit+5,max(hit,comboEnd)+2.4) }
         if hit<comboEnd { chain=min(12,chain+1) }
