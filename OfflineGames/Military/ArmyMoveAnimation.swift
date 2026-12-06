@@ -5,7 +5,7 @@ extension ArmyTurnOutcome {
         switch self { case .moved: QQArmyStyle.gold; case .attackerWins: .green; case .defenderWins: .red; case .bothDie: .orange }
     }
     var symbol: String {
-        switch self { case .moved: "arrow.right"; case .attackerWins: "checkmark.circle.fill"; case .defenderWins: "xmark.circle.fill"; case .bothDie: "burst.fill" }
+        switch self { case .moved: "arrow.right"; case .attackerWins: "checkmark.shield.fill"; case .defenderWins: "xmark.shield.fill"; case .bothDie: "burst.fill" }
     }
 }
 
@@ -88,17 +88,30 @@ struct ArmyMoveMarkers: View {
         ZStack {
             ArmyAnimationGeometry.routePath(turn.route, unit: unit, board: board)
                 .stroke(turn.outcome.color.opacity(0.85), style: StrokeStyle(lineWidth: max(1.5, unit * 0.065), dash: [4, 3]))
-            marker("起", position: turn.move.from)
-            marker("落", position: turn.move.to)
+            arrowHead
+            if turn.outcome != .moved {
+                Image(systemName: turn.outcome.symbol)
+                    .font(.system(size: max(12, unit * 0.6), weight: .bold))
+                    .foregroundStyle(turn.outcome.color)
+                    .padding(unit * 0.08).background(.black.opacity(0.75), in: Circle())
+                    .position(x: destination.x, y: destination.y - unit * 0.62)
+            }
         }.allowsHitTesting(false)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("上一手从 \(turn.move.from.x),\(turn.move.from.y) 到 \(turn.move.to.x),\(turn.move.to.y)")
             .accessibilityIdentifier("military.lastMove")
     }
-    private func marker(_ title: String, position: ArmyPosition) -> some View {
-        let point = ArmyAnimationGeometry.center(position, unit: unit)
-        return Text(title).font(.system(size: max(8, unit * 0.32), weight: .bold)).foregroundStyle(.white)
-            .frame(width: unit * 0.6, height: unit * 0.6).background(turn.outcome.color.opacity(0.9), in: Circle())
-            .position(x: point.x, y: point.y - unit * 0.45)
+    private var destination: CGPoint { ArmyAnimationGeometry.center(turn.move.to, unit: unit) }
+    private var arrowHead: some View {
+        let previous = ArmyAnimationGeometry.point(on: turn.route, progress: 0.97, unit: unit, board: board)
+        let angle = atan2(destination.y - previous.y, destination.x - previous.x)
+        let length = max(6, unit * 0.35)
+        return Path { path in
+            for delta in [-CGFloat.pi / 6, CGFloat.pi / 6] {
+                path.move(to: destination)
+                path.addLine(to: CGPoint(x: destination.x - cos(angle + delta) * length,
+                                        y: destination.y - sin(angle + delta) * length))
+            }
+        }.stroke(turn.outcome.color, style: StrokeStyle(lineWidth: max(2, unit * 0.08), lineCap: .round))
     }
 }

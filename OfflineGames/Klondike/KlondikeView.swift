@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import UIKit
 
 struct KlondikeView: View {
     @ObservedObject var game: KlondikeGame
@@ -95,7 +96,7 @@ struct KlondikeView: View {
                 Button("新游戏", role: .destructive) { showVictory = false; game.newGame() }
             }
             .sheet(isPresented: $rules) {
-                RulesSheet(title: "纸牌怎么玩", rules: ["Windows XP 的经典 Klondike 纸牌：52 张牌、七列、四个收牌区。默认每次翻三张，可在游戏菜单的选项中改为翻一张。", "列内按 K 到 A 降序、红黑交替接牌，可以移动满足条件的整组明牌。空列只能放 K 或以 K 开头的一组牌。", "收牌区从 A 开始，按同花色升序收到 K。四个花色全部收齐就获胜。点击一张或一组牌，再点击目标位置；也可长按拖动。双击可收的顶牌可自动送到收牌区。", "翻牌区只有最上面的一张牌可用。牌堆用完后可以重新翻回。露出暗牌时点击翻开，可在选项中开启自动翻牌。所有牌都已露出且翻牌堆用完时，可从游戏菜单自动完成。", "标准计分：翻开暗牌 +5，翻牌区移入列 +5，送入收牌区 +10，从收牌区返回列 −15。撤销扣 2 分，计时每 10 秒扣 2 分，得分最低为 0。翻一张时每次重新翻回扣 100 分；翻三张从第四遍开始每遍扣 20 分。", "原版风格的随机发牌可能遇到无解牌局，可撤销尝试其他走法或开始新局。进度、选项和纸牌背面保存在本机。"])
+                RulesSheet(title: "纸牌怎么玩", rules: ["Windows XP 的经典 Klondike 纸牌：52 张牌、七列、四个收牌区。默认每次翻三张，可在游戏菜单的选项中改为翻一张。", "列内按 K 到 A 降序、红黑交替接牌，可以移动满足条件的整组明牌。空列只能放 K 或以 K 开头的一组牌。", "收牌区从 A 开始，按同花色升序收到 K。四个花色全部收齐就获胜。点击一张或一组牌，再点击目标位置。双击可收的顶牌可自动送到收牌区。", "翻牌区只有最上面的一张牌可用。牌堆用完后可以重新翻回。露出暗牌时点击翻开，可在选项中开启自动翻牌。所有牌都已露出且翻牌堆用完时，可从游戏菜单自动完成。", "标准计分：翻开暗牌 +5，翻牌区移入列 +5，送入收牌区 +10，从收牌区返回列 −15。撤销扣 2 分，计时每 10 秒扣 2 分，得分最低为 0。翻一张时每次重新翻回扣 100 分；翻三张从第四遍开始每遍扣 20 分。", "原版风格的随机发牌可能遇到无解牌局，可撤销尝试其他走法或开始新局。进度、选项和纸牌背面保存在本机。"])
             }
             .sheet(isPresented: $options) {
                 NavigationStack {
@@ -131,7 +132,7 @@ struct KlondikeTable: View {
     @ObservedObject var game: KlondikeGame
     let width: CGFloat
     let minimumHeight: CGFloat
-    private var cardWidth: CGFloat { min(90, (width - 16 - 30) / 7) }
+    private var cardWidth: CGFloat { max(1, min(90, (width - 46) / 7, max(36, minimumHeight * 0.25))) }
     private var cardHeight: CGFloat { cardWidth * 1.45 }
     private var step: CGFloat { (width - 16 - cardWidth) / 6 }
 
@@ -140,7 +141,7 @@ struct KlondikeTable: View {
             VStack(spacing: 20) {
                 ZStack(alignment: .topLeading) {
                     slot(symbol: game.state.waste.isEmpty && game.state.stock.isEmpty ? "xmark" : "arrow.clockwise")
-                        .overlay { if !game.state.stock.isEmpty { XPCardBack(style: game.state.back).padding(3).background(.white, in: RoundedRectangle(cornerRadius: 4)) } }
+                        .overlay { if !game.state.stock.isEmpty { XPCardBack(style: game.state.back).padding(3).background(.white, in: RoundedRectangle(cornerRadius: 4)).allowsHitTesting(false) } }
                         .contentShape(Rectangle()).onTapGesture { game.drawCards() }
                         .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
                         .accessibilityLabel("翻牌堆").accessibilityValue("剩余 \(game.state.stock.count) 张")
@@ -164,12 +165,9 @@ struct KlondikeTable: View {
                             .accessibilityAddTraits(.isButton).accessibilityLabel("收牌区 \(index + 1)")
                             .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("klondike.foundation.\(index)")
-                            .dropDestination(for: String.self) { items, _ in
-                                guard let token = items.first, let source = KlondikeSource(token: token) else { return false }
-                                return game.move(source, to: .foundation(index))
-                            }
+
                     }
-                }.frame(width: width - 16, height: cardHeight, alignment: .topLeading)
+                }.frame(width: max(1, width - 16), height: cardHeight, alignment: .topLeading)
                 HStack(alignment: .top, spacing: step - cardWidth) {
                     ForEach(0..<7) { column in
                         ZStack(alignment: .top) {
@@ -183,10 +181,7 @@ struct KlondikeTable: View {
                                     .offset(y: offset(column, index: index)).zIndex(Double(index))
                             }
                         }.frame(width: cardWidth, height: max(minimumHeight - cardHeight - 40, height(column)), alignment: .top)
-                            .dropDestination(for: String.self) { items, _ in
-                                guard let token = items.first, let source = KlondikeSource(token: token) else { return false }
-                                return game.move(source, to: .tableau(column))
-                            }
+
                     }
                 }
             }.padding(8).frame(width: width, alignment: .topLeading)
@@ -208,19 +203,13 @@ struct KlondikeTable: View {
         }()
         let view = XPCardView(card: card, faceUp: faceUp, selected: selected, back: game.state.back)
             .frame(width: cardWidth, height: cardHeight).contentShape(Rectangle())
-            .gesture(TapGesture(count: 2).exclusively(before: TapGesture(count: 1)).onEnded { result in
-                switch result {
-                case .first: if !game.sendToFoundation(source) { tap(source) }
-                case .second: tap(source)
-                }
-            })
+            .overlay { KlondikeCardInput(tap: { tap(source) }, collect: { _ = game.sendToFoundation(source) }) }
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
             .accessibilityLabel(cardLabel(card, source: source, faceUp: faceUp))
             .accessibilityValue(selected ? "已选择" : faceUp ? "明牌" : "未翻开")
             .accessibilityAction { tap(source) }.accessibilityAction(named: "收牌") { game.sendToFoundation(source) }
             .accessibilityIdentifier("klondike.card.\(card.id)")
-        if faceUp && game.canLift(source) { view.draggable(source.token) }
-        else { view }
+        view
     }
     private func tap(_ source: KlondikeSource) {
         switch source { case .waste: game.tapWaste(); case .tableau(let column, let index): game.tapTableau(column, index: index); case .foundation(let index): game.tapFoundation(index) }
@@ -237,4 +226,38 @@ struct KlondikeTable: View {
         game.state.tableau[column].prefix(index).reduce(0) { $0 + (game.state.faceUp.contains($1.id) ? max(17, cardHeight * 0.3) : max(6, cardHeight * 0.1)) }
     }
     private func height(_ column: Int) -> CGFloat { offset(column, index: max(0, game.state.tableau[column].count - 1)) + cardHeight }
+}
+
+private struct KlondikeCardInput: UIViewRepresentable {
+    var tap: () -> Void
+    var collect: () -> Void
+    func makeUIView(context: Context) -> KlondikeTapButton {
+        let button = KlondikeTapButton(type: .custom)
+        button.backgroundColor = .clear
+        button.isAccessibilityElement = false
+        button.addTarget(button, action: #selector(KlondikeTapButton.pressed(_:event:)), for: .touchUpInside)
+        return button
+    }
+    func updateUIView(_ button: KlondikeTapButton, context: Context) {
+        button.tap = tap; button.collect = collect
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: KlondikeTapButton, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
+    }
+}
+
+private final class KlondikeTapButton: UIButton {
+    var tap: (() -> Void)?
+    var collect: (() -> Void)?
+    private var previousTouchTime: TimeInterval?
+    @objc func pressed(_ sender: UIButton, event: UIEvent) {
+        let touch = event.allTouches?.first
+        let timestamp = touch?.timestamp ?? ProcessInfo.processInfo.systemUptime
+        let repeated = previousTouchTime.map { timestamp - $0 < 0.4 } ?? false
+        if (touch?.tapCount ?? 1) >= 2 || repeated {
+            previousTouchTime = nil; collect?()
+        } else {
+            previousTouchTime = timestamp; tap?()
+        }
+    }
 }

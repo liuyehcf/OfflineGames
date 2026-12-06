@@ -84,6 +84,40 @@ struct CardGamesTests {
         #expect(game.state.currentPlayer == 0); #expect(game.state.lastPattern == nil); #expect(!game.pass())
     }
 
+    @Test func doudizhuPerSeatActionsSurviveTwoPassesAndRestore() throws {
+        let defaults = storage(), game = DoudizhuGame(defaults: defaults)
+        game.bid(3)
+        let card = game.state.hands[0][0]
+        #expect(game.play([card]))
+        #expect(game.state.currentPlayer == 1)
+        #expect(game.action(for: 0)?.cards == [card])
+        #expect(game.pass()); #expect(game.state.currentPlayer == 2)
+        #expect(game.pass()); #expect(game.state.currentPlayer == 0)
+        #expect(game.state.lastCards.isEmpty)
+        #expect(game.action(for: 0)?.kind == .play)
+        #expect(game.action(for: 1)?.kind == .pass)
+        #expect(game.action(for: 2)?.kind == .pass)
+        let restored = DoudizhuGame(defaults: defaults)
+        #expect(restored.action(for: 0)?.cards == [card])
+        #expect(restored.action(for: 1)?.title == "不出")
+        #expect(restored.action(for: 2)?.title == "不出")
+        #expect(restored.play([restored.state.hands[0][0]]))
+        #expect(restored.action(for: 1)?.kind == .pass)
+    }
+
+    @Test func doudizhuOldSaveKeepsTurnAndCardsWithoutActionRecords() throws {
+        let game = DoudizhuGame(defaults: storage())
+        game.bid(3); let card = game.state.hands[0][0]; #expect(game.play([card]))
+        var old = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(game.state)) as? [String: Any])
+        old.removeValue(forKey: "playerActions")
+        let state = try JSONDecoder().decode(DoudizhuState.self, from: JSONSerialization.data(withJSONObject: old))
+        let restored = DoudizhuGame(defaults: storage(), initialState: state)
+        #expect(restored.state.currentPlayer == 1)
+        #expect(restored.state.lastCards == [card])
+        #expect(restored.action(for: 0)?.cards == [card])
+        #expect(restored.pass()); #expect(restored.state.currentPlayer == 2)
+    }
+
     @Test func doudizhuBombSpringAndSavedScore() {
         let defaults = storage(), game = DoudizhuGame(defaults: defaults)
         game.state.phase = .playing; game.state.landlord = 0; game.state.highestBid = 2

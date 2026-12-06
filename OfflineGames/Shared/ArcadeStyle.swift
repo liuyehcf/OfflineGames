@@ -34,15 +34,21 @@ struct ArcadeButton: View {
     let title: String
     let icon: String
     var tint: Color = ArcadeStyle.purple
+    var compact = false
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon).font(.title3)
-                Text(title).font(.caption.weight(.semibold))
+            Group {
+                if compact { Label(title, systemImage: icon).font(.system(size: 11, weight: .semibold)) }
+                else {
+                    VStack(spacing: 6) {
+                        Image(systemName: icon).font(.title3)
+                        Text(title).font(.caption.weight(.semibold))
+                    }
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 56)
+            .frame(maxWidth: .infinity, minHeight: compact ? 44 : 56)
             .foregroundStyle(tint)
             .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
         }

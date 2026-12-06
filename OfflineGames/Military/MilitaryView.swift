@@ -15,92 +15,25 @@ struct MilitaryView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let side = min(geometry.size.width - 16, max(240, min(720, geometry.size.height - 305)))
+            let landscape = geometry.size.width > geometry.size.height
+            let side = max(1, landscape ? min(720, geometry.size.height - 52, geometry.size.width * 0.58) : min(geometry.size.width - 16, max(240, min(720, geometry.size.height - 305))))
             VStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "flag.fill").foregroundStyle(QQArmyStyle.gold)
-                    Text("四国军棋").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
-                    Spacer()
-                    Button { game.paused = true; showingAnimationSettings = true } label: { Text("速度").font(.system(size: 11)).foregroundStyle(QQArmyStyle.gold) }.accessibilityIdentifier("military.animationSettings")
-                    Button { game.paused = true; showingRules = true } label: { Text("帮助").font(.system(size: 11)).foregroundStyle(QQArmyStyle.gold) }
-                    Button { game.paused = true; showingRestart = true } label: { Text("重开").font(.system(size: 11)).foregroundStyle(QQArmyStyle.gold) }.accessibilityLabel("重新布阵")
-                    Button { game.paused = true; game.save(); dismiss() } label: { Image(systemName: "xmark").foregroundStyle(.white).font(.system(size: 13)).frame(width: 24, height: 24) }.accessibilityLabel("返回大厅")
-                }.padding(.horizontal, 10).padding(.vertical, 7).background(ArmyCamouflage())
-
-                HStack {
-                    Text(game.state.phase == .deployment ? "调度棋子" : game.isPresenting ? "第 \(game.presentation!.record.number) 手" : game.state.phase == .finished ? "对局结束" : "第 \(game.state.ply + 1) 手")
-                        .font(.system(size: 12, weight: .bold)).foregroundStyle(QQArmyStyle.gold)
-                    Spacer()
-                    Text("四暗 · 对家组队").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
-                    Button { zoom.toggle() } label: { Text(zoom ? "缩小" : "放大").font(.system(size: 12)).foregroundStyle(QQArmyStyle.gold).padding(.horizontal, 9).padding(.vertical, 5).background(QQArmyStyle.panel) }
-                        .accessibilityIdentifier("military.zoom")
-                }.padding(.horizontal, 8)
-
-                ScrollView([.horizontal, .vertical]) {
-                    MilitaryBoardView(game: game).frame(width: side * (zoom ? 1.7 : 1), height: side * (zoom ? 1.7 : 1))
-                }.frame(width: side, height: side).background(QQArmyStyle.table)
-                    .overlay(Rectangle().stroke(QQArmyStyle.border, lineWidth: 1).allowsHitTesting(false))
-                    .overlay {
-                        if game.paused {
-                            QQArmyStyle.table.opacity(0.96)
-                            VStack(spacing: 12) {
-                                Text("对局已暂停").font(.headline).foregroundStyle(.white)
-                                ArmyControl(title: "继续对局", prominent: true) { game.paused = false }.frame(width: 130)
-                            }
-                        }
-                    }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(game.state.phase == .deployment ? "布阵方案：\(game.layoutName)" : game.isPresenting ? (game.hasArrived ? "本步结果" : "\(QQArmyStyle.names[game.presentation!.record.actor])正在行棋…") : game.state.phase == .finished ? "对局结束" : game.state.currentPlayer == 0 ? "轮到你行棋" : "\(QQArmyStyle.names[game.state.currentPlayer])准备行棋")
-                            .font(.system(size: 13, weight: .bold)).foregroundStyle(QQArmyStyle.gold)
-                        Spacer()
-                        if let piece = game.selectedPiece, piece.owner == 0 { Text("已选：\(piece.kind.name)").font(.system(size: 12)).foregroundStyle(.white) }
-                    }
-                    if let turn = game.isPresenting && !game.hasArrived ? game.presentation?.previousTurn : game.state.lastTurn {
-                        HStack(spacing: 6) {
-                            Image(systemName: turn.outcome.symbol).foregroundStyle(turn.outcome.color)
-                            Text("上一手：\(turn.capturedFlag ? "夺取军旗" : turn.outcome.title)").foregroundStyle(turn.outcome.color)
-                        }.font(.system(size: 13, weight: .bold))
-                            .accessibilityElement(children: .combine).accessibilityIdentifier("military.moveResult").accessibilityValue(turn.outcome.rawValue)
-                        Text("\(QQArmyStyle.names[turn.actor])\(turn.defender.map { " → " + QQArmyStyle.names[$0] } ?? "") · \(turn.outcome.detail)")
-                            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
-                    } else if game.isPresenting {
-                        Text(String(format: "本步移动 %.1f 秒，抵达后显示结果", game.presentation!.duration)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
-                    } else {
-                        Text(QQArmyStyle.message(game.state.message)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
-                    }
-                }.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(QQArmyStyle.panel).overlay(Rectangle().stroke(QQArmyStyle.border.opacity(0.6), lineWidth: 0.5).allowsHitTesting(false))
-                    .padding(.horizontal, 8)
-
-                HStack(spacing: 7) {
-                    if game.state.phase == .deployment {
-                        ArmyControl(title: "布局库") { showingLayouts = true }.accessibilityIdentifier("military.layouts")
-                        ArmyControl(title: "保存布局") { layoutTitle = ""; savingLayout = true }.accessibilityIdentifier("military.saveLayout")
-                        ArmyControl(title: "开始对局", prominent: true) { game.begin() }.accessibilityIdentifier("military.start")
-                    } else if game.state.phase == .finished {
-                        ArmyControl(title: "再来一局", prominent: true) { game.newGame() }
-                    } else {
-                        ArmyControl(title: game.paused ? "继续" : "暂停") { game.paused.toggle(); game.save() }
-                        ArmyControl(title: "战报") { game.paused = true; showingLog = true }
-                        ArmyControl(title: "重新布阵") { game.paused = true; showingRestart = true }
-                    }
-                }.padding(.horizontal, 8)
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("战况记录").font(.system(size: 11, weight: .bold)).foregroundStyle(QQArmyStyle.gold)
-                    if game.state.log.isEmpty {
-                        Text("点击两枚己方棋子交换位置。军旗放大本营，地雷放后两排，炸弹不能放在第一排。")
-                            .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(3)
-                    } else {
-                        ForEach(Array(game.state.log.prefix(3).enumerated()), id: \.offset) { _, event in
-                            Text(QQArmyStyle.message(event)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }.padding(8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(QQArmyStyle.panel.opacity(0.5)).padding(.horizontal, 8)
-            }.padding(.bottom, 8).frame(maxWidth: 900).frame(maxWidth: .infinity, maxHeight: .infinity)
+                header
+                if landscape {
+                    HStack(alignment: .top, spacing: 8) {
+                        boardPanel(side: side)
+                        ScrollView {
+                            VStack(spacing: 8) { heading; statusPanel; controls; logPanel }
+                        }.frame(maxWidth: .infinity)
+                    }.padding(.horizontal, 8)
+                } else {
+                    heading
+                    boardPanel(side: side)
+                    statusPanel
+                    controls
+                    logPanel
+                }
+            }.padding(.bottom, 8).frame(maxWidth: 1100).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }.background(QQArmyStyle.table)
             .background(Color(red: 0.64, green: 0.67, blue: 0.47).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -165,4 +98,105 @@ struct MilitaryView: View {
         .onChange(of: showingRestart) { _, presented in if !presented { game.paused = false } }
         .onChange(of: showingAnimationSettings) { _, presented in if !presented { game.paused = false } }
     }
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "flag.fill").foregroundStyle(QQArmyStyle.gold)
+            Text("四国军棋").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+            Spacer()
+            Button { game.paused = true; showingAnimationSettings = true } label: { Text("速度").font(.system(size: 11)).foregroundStyle(QQArmyStyle.gold) }.accessibilityIdentifier("military.animationSettings")
+            Button { game.paused = true; showingRules = true } label: { Text("帮助").font(.system(size: 11)).foregroundStyle(QQArmyStyle.gold) }
+            Button { game.paused = true; showingRestart = true } label: { Text("重开").font(.system(size: 11)).foregroundStyle(QQArmyStyle.gold) }.accessibilityLabel("重新布阵")
+            Button { game.paused = true; game.save(); dismiss() } label: { Image(systemName: "xmark").foregroundStyle(.white).font(.system(size: 13)).frame(width: 24, height: 24) }.accessibilityLabel("返回大厅")
+        }.padding(.horizontal, 10).padding(.vertical, 7).background(ArmyCamouflage())
+
+    }
+
+    private var heading: some View {
+        HStack {
+            Text(game.state.phase == .deployment ? "调度棋子" : game.isPresenting ? "第 \(game.presentation!.record.number) 手" : game.state.phase == .finished ? "对局结束" : "第 \(game.state.ply + 1) 手")
+                .font(.system(size: 12, weight: .bold)).foregroundStyle(QQArmyStyle.gold)
+            Spacer()
+            Text("四暗 · 对家组队").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+            Button { zoom.toggle() } label: { Text(zoom ? "缩小" : "放大").font(.system(size: 12)).foregroundStyle(QQArmyStyle.gold).padding(.horizontal, 9).padding(.vertical, 5).background(QQArmyStyle.panel) }
+                .accessibilityIdentifier("military.zoom")
+        }.padding(.horizontal, 8)
+
+    }
+
+    private func boardPanel(side: CGFloat) -> some View {
+        ScrollView([.horizontal, .vertical]) {
+            MilitaryBoardView(game: game).frame(width: side * (zoom ? 1.7 : 1), height: side * (zoom ? 1.7 : 1))
+        }.frame(width: side, height: side).background(QQArmyStyle.table)
+            .overlay(Rectangle().stroke(QQArmyStyle.border, lineWidth: 1).allowsHitTesting(false))
+            .overlay {
+                if game.paused {
+                    QQArmyStyle.table.opacity(0.96)
+                    VStack(spacing: 12) {
+                        Text("对局已暂停").font(.headline).foregroundStyle(.white)
+                        ArmyControl(title: "继续对局", prominent: true) { game.paused = false }.frame(width: 130)
+                    }
+                }
+            }
+
+    }
+
+    private var statusPanel: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(game.state.phase == .deployment ? "布阵方案：\(game.layoutName)" : game.isPresenting ? (game.hasArrived ? "本步结果" : "\(QQArmyStyle.names[game.presentation!.record.actor])正在行棋…") : game.state.phase == .finished ? "对局结束" : game.state.currentPlayer == 0 ? "轮到你行棋" : "\(QQArmyStyle.names[game.state.currentPlayer])准备行棋")
+                    .font(.system(size: 13, weight: .bold)).foregroundStyle(QQArmyStyle.gold)
+                Spacer()
+                if let piece = game.selectedPiece, piece.owner == 0 { Text("已选：\(piece.kind.name)").font(.system(size: 12)).foregroundStyle(.white) }
+            }
+            if let turn = game.isPresenting && !game.hasArrived ? game.presentation?.previousTurn : game.state.lastTurn {
+                HStack(spacing: 6) {
+                    Image(systemName: turn.outcome.symbol).foregroundStyle(turn.outcome.color)
+                    Text("上一手：\(turn.capturedFlag ? "夺取军旗" : turn.outcome.title)").foregroundStyle(turn.outcome.color)
+                }.font(.system(size: 13, weight: .bold))
+                    .accessibilityElement(children: .combine).accessibilityIdentifier("military.moveResult").accessibilityValue(turn.outcome.rawValue)
+                Text("\(QQArmyStyle.names[turn.actor])\(turn.defender.map { " → " + QQArmyStyle.names[$0] } ?? "") · \(turn.outcome.detail)")
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+            } else if game.isPresenting {
+                Text(String(format: "本步移动 %.1f 秒，抵达后显示结果", game.presentation!.duration)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+            } else {
+                Text(QQArmyStyle.message(game.state.message)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+            }
+        }.frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).padding(.horizontal, 10).padding(.vertical, 6)
+            .background(QQArmyStyle.panel).overlay(Rectangle().stroke(QQArmyStyle.border.opacity(0.6), lineWidth: 0.5).allowsHitTesting(false))
+            .padding(.horizontal, 8)
+
+    }
+
+    private var controls: some View {
+        HStack(spacing: 7) {
+            if game.state.phase == .deployment {
+                ArmyControl(title: "布局库") { showingLayouts = true }.accessibilityIdentifier("military.layouts")
+                ArmyControl(title: "保存布局") { layoutTitle = ""; savingLayout = true }.accessibilityIdentifier("military.saveLayout")
+                ArmyControl(title: "开始对局", prominent: true) { game.begin() }.accessibilityIdentifier("military.start")
+            } else if game.state.phase == .finished {
+                ArmyControl(title: "再来一局", prominent: true) { game.newGame() }
+            } else {
+                ArmyControl(title: game.paused ? "继续" : "暂停") { game.paused.toggle(); game.save() }
+                ArmyControl(title: "战报") { game.paused = true; showingLog = true }
+                ArmyControl(title: "重新布阵") { game.paused = true; showingRestart = true }
+            }
+        }.padding(.horizontal, 8)
+
+    }
+
+    private var logPanel: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("战况记录").font(.system(size: 11, weight: .bold)).foregroundStyle(QQArmyStyle.gold)
+            if game.state.log.isEmpty {
+                Text("点击两枚己方棋子交换位置。军旗放大本营，地雷放后两排，炸弹不能放在第一排。")
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).lineLimit(3)
+            } else {
+                ForEach(Array(game.state.log.prefix(3).enumerated()), id: \.offset) { _, event in
+                    Text(QQArmyStyle.message(event)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }.padding(8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(QQArmyStyle.panel.opacity(0.5)).padding(.horizontal, 8)
+    }
+
 }

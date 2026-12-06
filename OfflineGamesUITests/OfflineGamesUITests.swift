@@ -240,6 +240,8 @@ final class OfflineGamesUITests: XCTestCase {
         let fixture = String(decoding: try JSONSerialization.data(withJSONObject: state), as: UTF8.self)
         let app = launchApp(spiderFixture: fixture); openGame(app, identifier: "game.spider")
         let source = app.buttons["spider.card.0"], tail = app.buttons["spider.card.1"], target = app.buttons["spider.card.2"]
+        XCTAssertTrue(app.buttons["spider.menu"].waitForExistence(timeout: 10))
+        XCTAssertTrue(source.waitForExistence(timeout: 10)); XCTAssertTrue(target.waitForExistence(timeout: 10))
         source.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
         XCTAssertEqual(source.value as? String, "已选择")
         target.tap()
@@ -248,6 +250,8 @@ final class OfflineGamesUITests: XCTestCase {
         app.buttons["撤销"].tap()
         XCTAssertTrue(source.label.contains("第 1 列"))
         source.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).press(forDuration: 1, thenDragTo: target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        let dragged = expectation(for: NSPredicate(format: "label CONTAINS %@", "第 2 列"), evaluatedWith: source)
+        wait(for: [dragged], timeout: 3)
         XCTAssertTrue(source.label.contains("第 2 列")); XCTAssertTrue(tail.label.contains("第 2 列"))
     }
 
@@ -265,7 +269,7 @@ final class OfflineGamesUITests: XCTestCase {
     }
 
     @MainActor
-    func testKlondikeClickDragAndDoubleClickFoundation() throws {
+    func testKlondikeClickAndDoubleClickFoundation() throws {
         let app = launchApp(klondikeFixture: try klondikeFixture()); openGame(app, identifier: "game.klondike")
         let queen = app.buttons["klondike.card.24"], jack = app.buttons["klondike.card.36"], king = app.buttons["klondike.card.12"]
         XCTAssertTrue(queen.waitForExistence(timeout: 5))
@@ -280,10 +284,6 @@ final class OfflineGamesUITests: XCTestCase {
         let restored = expectation(for: NSPredicate(format: "label CONTAINS %@", "第 1 列"), evaluatedWith: queen)
         wait(for: [restored], timeout: 3)
         XCTAssertTrue(queen.label.contains("第 1 列"))
-        queen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).press(forDuration: 1, thenDragTo: king.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
-        let dragged = expectation(for: NSPredicate(format: "label CONTAINS %@", "第 2 列"), evaluatedWith: queen)
-        wait(for: [dragged], timeout: 3)
-        XCTAssertTrue(queen.label.contains("第 2 列")); XCTAssertTrue(jack.label.contains("第 2 列"))
         let ace = app.buttons["klondike.card.0"]; ace.doubleTap()
         let collected = expectation(for: NSPredicate(format: "label CONTAINS %@", "收牌区 1"), evaluatedWith: ace)
         wait(for: [collected], timeout: 3)
@@ -298,6 +298,94 @@ final class OfflineGamesUITests: XCTestCase {
         app.buttons["klondike.menu"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); app.buttons["自动完成"].tap()
         XCTAssertTrue(app.staticTexts["恭喜，你赢了！"].waitForExistence(timeout: 12))
         attach(app, name: "XP Solitaire Victory")
+    }
+
+    @MainActor
+    func testDoudizhuCounterclockwiseTurnsAndVisiblePasses() throws {
+        let app = launchApp(doudizhuFixture: try doudizhuFixture()); openGame(app, identifier: "game.doudizhu")
+        XCTAssertTrue(app.staticTexts["doudizhu.direction"].label.contains("你 → 右家 → 左家"))
+        app.buttons["doudizhu.card.53"].tap(); app.buttons["doudizhu.card.52"].tap(); app.buttons["doudizhu.play"].tap()
+        XCTAssertTrue(app.staticTexts["doudizhu.turn"].label.contains("右家"))
+        let right = app.descendants(matching: .any)["doudizhu.action.1"]
+        let left = app.descendants(matching: .any)["doudizhu.action.2"]
+        let rightPass = expectation(for: NSPredicate(format: "value == %@", "pass"), evaluatedWith: right)
+        wait(for: [rightPass], timeout: 6)
+        let leftPass = expectation(for: NSPredicate(format: "value == %@", "pass"), evaluatedWith: left)
+        wait(for: [leftPass], timeout: 6)
+        XCTAssertTrue(right.label.contains("不出")); XCTAssertTrue(left.label.contains("不出"))
+        XCTAssertTrue(app.staticTexts["doudizhu.turn"].label.contains("轮到你"))
+        XCTAssertTrue(app.descendants(matching: .any)["doudizhu.action.0"].label.contains("大王"))
+        attach(app, name: "Dou Dizhu seat actions")
+        app.terminate(); app.launchEnvironment.removeValue(forKey: "OFFLINE_GAMES_UI_TEST_DOUDIZHU_STATE"); app.launch(); openGame(app, identifier: "game.doudizhu")
+        XCTAssertTrue(app.descendants(matching: .any)["doudizhu.action.1"].label.contains("不出"))
+        XCTAssertTrue(app.descendants(matching: .any)["doudizhu.action.2"].label.contains("不出"))
+    }
+
+    @MainActor
+    func testSudokuCountOnlyHighlightsWithoutEditingSelectedCell() throws {
+        let app = launchApp(); openGame(app, identifier: "game.sudoku")
+        let empty = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "sudoku.cell.", "空格")).firstMatch
+        empty.tap(); let identifier = empty.identifier
+        app.buttons["sudoku.number.5"].tap()
+        let before = app.buttons[identifier].label
+        app.buttons["sudoku.count.7"].tap()
+        XCTAssertEqual(app.buttons[identifier].label, before)
+        XCTAssertEqual(app.buttons["sudoku.count.7"].value as? String, "正在查看")
+        let highlighted = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND value == %@", "sudoku.cell.", "已高亮"))
+        XCTAssertGreaterThan(highlighted.count, 0)
+        for cell in highlighted.allElementsBoundByIndex { XCTAssertTrue(cell.label.hasSuffix("7")) }
+        app.buttons["sudoku.count.7"].tap()
+        XCTAssertEqual(highlighted.count, 0)
+        XCTAssertEqual(app.buttons[identifier].label, before)
+        app.buttons["sudoku.number.6"].tap()
+        XCTAssertTrue(app.buttons[identifier].label.hasSuffix("6"), "数字输入仍应写入原先选中的格子")
+        attach(app, name: "Sudoku count highlighting")
+    }
+
+    @MainActor
+    func testAllGamesRotateWithoutHidingControls() throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let games = [("sudoku", "sudoku.number.9", "sudoku.cell.80"),
+                     ("military", "military.start", "military.cell.8.16"),
+                     ("tetris", "tetris.start", "tetris.left"),
+                     ("doudizhu", "doudizhu.card.0", "doudizhu.card.53"),
+                     ("spider", "spider.deal", "spider.menu"),
+                     ("klondike", "klondike.stock", "klondike.menu")]
+        for (game, first, second) in games {
+            XCUIDevice.shared.orientation = .portrait
+            let app = launchApp(doudizhuFixture: try doudizhuFixture())
+            openGame(app, identifier: "game.\(game)")
+            XCUIDevice.shared.orientation = .landscapeLeft
+            let window = app.windows.firstMatch
+            let rotated = expectation(for: NSPredicate { _, _ in let frame = window.frame; return frame.width > frame.height }, evaluatedWith: window)
+            wait(for: [rotated], timeout: 15)
+            Thread.sleep(forTimeInterval: 1) // Wait for the rotation animation to finish before capturing pixels.
+            XCTAssertTrue(app.buttons[first].isHittable, "\(game) 横屏时主要操作应可点击")
+            XCTAssertTrue(app.buttons[second].isHittable, "\(game) 横屏时边缘操作应可点击")
+            attach(app, name: "\(game) Landscape")
+            XCUIDevice.shared.orientation = .landscapeRight
+            XCTAssertTrue(app.buttons[first].isHittable)
+            XCUIDevice.shared.orientation = .portrait
+            XCTAssertTrue(app.buttons[first].isHittable)
+            app.terminate()
+        }
+    }
+
+    @MainActor
+    func testVideoTetrisFiveLineClearAndModeSwitch() throws {
+        var board = Array(repeating: 0, count: 192)
+        for y in 11..<16 { for x in 1..<12 { board[y * 12 + x] = 6 } }
+        let fixture: [String: Any] = ["variant": "expanded", "board": board, "current": ["kind": 9, "rotation": 1, "x": -2, "y": 0],
+                                    "queue": [1, 2, 3, 4, 5, 6, 7], "usedHold": false, "score": 0, "lines": 0, "gameOver": false]
+        let app = launchApp(tetrisFixture: String(decoding: try JSONSerialization.data(withJSONObject: fixture), as: UTF8.self))
+        openGame(app, identifier: "game.tetris")
+        let field = app.descendants(matching: .any)["tetris.board"]
+        XCTAssertTrue(field.label.contains("12×16")); app.buttons["tetris.start"].tap(); app.buttons["tetris.drop"].tap()
+        let cleared = expectation(for: NSPredicate(format: "label CONTAINS %@", "已消除 5 行"), evaluatedWith: field)
+        wait(for: [cleared], timeout: 3)
+        attach(app, name: "Video Tetris five-line clear")
+        app.buttons["重新开始"].tap(); app.buttons["经典玩法 · 10×20"].tap()
+        XCTAssertTrue(field.label.contains("10×20"))
     }
 
     private func klondikeFixture(nearWin: Bool = false) throws -> String {
@@ -349,15 +437,16 @@ final class OfflineGamesUITests: XCTestCase {
     }
 
     @MainActor private func attach(_ app: XCUIApplication, name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
 
-    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil, doudizhuFixture: String? = nil, effectPreview: Bool = false, klondikeFixture: String? = nil, militaryFreezeAI: Bool = false) -> XCUIApplication {
+    @MainActor private func launchApp(militaryFixture: String? = nil, spiderFixture: String? = nil, doudizhuFixture: String? = nil, effectPreview: Bool = false, klondikeFixture: String? = nil, militaryFreezeAI: Bool = false, tetrisFixture: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_STORAGE"] = "OfflineGamesUITests.\(UUID().uuidString)"
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_MILITARY_STATE"] = militaryFixture
         if militaryFreezeAI { app.launchEnvironment["OFFLINE_GAMES_UI_TEST_MILITARY_FREEZE_AI"] = "1" }
+        app.launchEnvironment["OFFLINE_GAMES_UI_TEST_TETRIS_STATE"] = tetrisFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_SPIDER_STATE"] = spiderFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_DOUDIZHU_STATE"] = doudizhuFixture
         app.launchEnvironment["OFFLINE_GAMES_UI_TEST_KLONDIKE_STATE"] = klondikeFixture

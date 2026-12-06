@@ -71,6 +71,7 @@ struct DoudizhuHand: View {
     @Binding var selected: Set<Int>
     var enabled: Bool
     var compact = false
+    var short = false
     var selectionSound: () -> Void = {}
     @State private var dragStart: Int?
     @State private var baseline: Set<Int> = []
@@ -80,7 +81,7 @@ struct DoudizhuHand: View {
         GeometryReader { geometry in
             let width = geometry.size.width
             let cardWidth = min(compact ? 62 : 92, max(54, width * 0.18))
-            let cardHeight = cardWidth * (compact ? 1.38 : 1.48)
+            let cardHeight = min(cardWidth * (compact ? 1.38 : 1.48), short ? 76 : 200)
             let step = min(cardWidth * 0.48, max(1, (width - cardWidth) / CGFloat(max(1, cards.count - 1))))
             let total = cardWidth + step * CGFloat(max(0, cards.count - 1))
             let left = (width - total) / 2
@@ -145,7 +146,7 @@ struct DoudizhuPlayedRow: View {
     var body: some View {
         GeometryReader { geometry in
             let cardWidth = min(60, geometry.size.height / 1.48)
-            let step = min(cardWidth * 0.52, (geometry.size.width - cardWidth) / CGFloat(max(1, cards.count - 1)))
+            let step = max(1, min(cardWidth * 0.52, (geometry.size.width - cardWidth) / CGFloat(max(1, cards.count - 1))))
             let total = cardWidth + step * CGFloat(max(0, cards.count - 1))
             ZStack {
                 ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in

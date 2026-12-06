@@ -70,8 +70,8 @@ struct OfflineGamesTests {
         game.erase(); #expect(game.state.values == game.state.solution)
     }
 
-    @Test(arguments: Tetromino.allCases)
-    func tetrominoRotationsHaveFourDistinctCells(_ kind: Tetromino) {
+    @Test(arguments: Polyomino.classic)
+    func tetrominoRotationsHaveFourDistinctCells(_ kind: Polyomino) {
         for rotation in 0..<4 {
             #expect(Set(kind.cells(rotation: rotation)).count == 4)
             #expect(kind.cells(rotation: rotation).allSatisfy { $0.x >= 0 && $0.y >= 0 && $0.x <= 3 && $0.y <= 3 })
@@ -80,7 +80,7 @@ struct OfflineGamesTests {
     }
 
     @Test func tetrisClearsFourRowsAndScores() {
-        let game = TetrisGame(defaults: storage()); game.newGame()
+        let game = TetrisGame(defaults: storage()); game.newGame(.classic)
         for y in 16..<20 { for x in 1..<10 { game.state.board[y * 10 + x] = 6 } }
         game.state.current = FallingPiece(kind: .i, rotation: 1, x: -2, y: 16)
         game.lock()
@@ -92,14 +92,14 @@ struct OfflineGamesTests {
     }
 
     @Test func tetrisLevelUsesLevelBeforeClear() {
-        let game = TetrisGame(defaults: storage()); game.newGame(); game.state.lines = 9
+        let game = TetrisGame(defaults: storage()); game.newGame(.classic); game.state.lines = 9
         for x in 0..<10 where x != 4 && x != 5 { game.state.board[190 + x] = 1 }
         game.state.current = FallingPiece(kind: .o, x: 3, y: 18); game.lock()
         #expect(game.state.lines == 10); #expect(game.state.level == 2); #expect(game.state.score == 100)
     }
 
     @Test func tetrisCollisionGhostHoldAndPause() {
-        let game = TetrisGame(defaults: storage()); game.newGame()
+        let game = TetrisGame(defaults: storage()); game.newGame(.classic)
         game.state.current = FallingPiece(kind: .i, x: 0, y: 0)
         #expect(!game.move(-1)); #expect(game.ghost.y == 18)
         let first = game.state.current.kind
@@ -113,7 +113,7 @@ struct OfflineGamesTests {
     }
 
     @Test func tetrisWallKickTopOutAndSave() {
-        let defaults = storage(), game = TetrisGame(defaults: defaults); game.newGame()
+        let defaults = storage(), game = TetrisGame(defaults: defaults); game.newGame(.classic)
         game.state.current = FallingPiece(kind: .i, rotation: 1, x: -2, y: 4)
         game.rotate(); #expect(game.isValid(game.state.current)); #expect(game.state.current.rotation == 2)
         game.state.board = Array(repeating: 1, count: 200)
@@ -124,9 +124,9 @@ struct OfflineGamesTests {
     }
 
     @Test func tetrisSevenBagHasNoMissingShapes() {
-        let game = TetrisGame(defaults: storage()); game.newGame()
-        #expect(Set([game.state.current.kind] + Array(game.state.queue.prefix(6))) == Set(Tetromino.allCases))
-        #expect(Set(game.state.queue.dropFirst(6).prefix(7)) == Set(Tetromino.allCases))
+        let game = TetrisGame(defaults: storage()); game.newGame(.classic)
+        #expect(Set([game.state.current.kind] + Array(game.state.queue.prefix(6))) == Set(Polyomino.classic))
+        #expect(Set(game.state.queue.dropFirst(6).prefix(7)) == Set(Polyomino.classic))
     }
 
     @Test func militaryBoardAndDeployment() throws {

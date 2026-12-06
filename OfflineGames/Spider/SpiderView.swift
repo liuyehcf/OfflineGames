@@ -54,7 +54,7 @@ struct SpiderView: View {
 
             GeometryReader { geometry in
                 let width = geometry.size.width
-                let pileWidth = min(56, width * 0.095)
+                let pileWidth = min(56, width * 0.095, max(28, geometry.size.height * 0.16))
                 let pileHeight = pileWidth * 1.45
                 ZStack {
                     green
@@ -152,47 +152,83 @@ struct SpiderTable: View {
     @ObservedObject var game: SpiderGame
     let width: CGFloat
     var minimumHeight: CGFloat = 0
+    @State private var dragSource: SpiderSelection?
+    @State private var dragTranslation = CGSize.zero
+    private var unit: CGFloat { max(1, min(90, (width - 52) / 10, max(30, minimumHeight * 0.34))) }
+    private var step: CGFloat { (width - 16 - unit) / 9 }
+    private var tableHeight: CGFloat { max(minimumHeight, (0..<10).map { height(column: $0, unit: unit) }.max()! + 16) }
     var body: some View {
-        let unit = min(90, (width - 16 - 36) / 10)
-        let step = (width - 16 - unit) / 9
-        HStack(alignment: .top, spacing: step - unit) {
-            ForEach(0..<10) { column in
-                ZStack(alignment: .top) {
-                    Rectangle().fill(.clear).contentShape(Rectangle()).onTapGesture { game.tap(column: column) }
-                        .zIndex(-100).accessibilityAddTraits(.isButton)
-                        .accessibilityLabel("第 \(column + 1) 列").accessibilityIdentifier("spider.column.\(column)")
-                    if game.state.columns[column].isEmpty {
-                        RoundedRectangle(cornerRadius: 4).stroke(.white.opacity(0.25), lineWidth: 1).frame(height: unit * 1.45).allowsHitTesting(false)
-                    }
-                    if game.hintedColumn == column {
-                        RoundedRectangle(cornerRadius: 4).stroke(.yellow, lineWidth: 2).frame(height: unit * 1.45).allowsHitTesting(false)
-                    }
-                    ForEach(Array(game.state.columns[column].enumerated()), id: \.element.id) { index, card in
-                        cardView(card, column: column, index: index, unit: unit)
-                            .offset(y: offset(column: column, index: index, unit: unit)).zIndex(Double(index))
-                    }
-                }.frame(width: unit, height: max(minimumHeight - 16, height(column: column, unit: unit)), alignment: .top)
-                    .dropDestination(for: String.self) { items, _ in
-                        guard let item = items.first, item.hasPrefix("spider:") else { return false }
-                        let parts = item.split(separator: ":")
-                        guard parts.count == 3, let from = Int(parts[1]), let index = Int(parts[2]) else { return false }
-                        return game.move(.init(column: from, index: index), to: column)
-                    }
+        ZStack(alignment: .topLeading) {
+            HStack(alignment: .top, spacing: step - unit) {
+                ForEach(0..<10) { column in
+                    ZStack(alignment: .top) {
+                        Rectangle().fill(.clear).contentShape(Rectangle()).onTapGesture { game.tap(column: column) }
+                            .zIndex(-100).accessibilityAddTraits(.isButton)
+                            .accessibilityLabel("第 \(column + 1) 列").accessibilityIdentifier("spider.column.\(column)")
+                        if game.state.columns[column].isEmpty {
+                            RoundedRectangle(cornerRadius: 4).stroke(.white.opacity(0.25), lineWidth: 1).frame(height: unit * 1.45).allowsHitTesting(false)
+                        }
+                        if game.hintedColumn == column {
+                            RoundedRectangle(cornerRadius: 4).stroke(.yellow, lineWidth: 2).frame(height: unit * 1.45).allowsHitTesting(false)
+                        }
+                        ForEach(Array(game.state.columns[column].enumerated()), id: \.element.id) { index, card in
+                            cardView(card, column: column, index: index, unit: unit)
+                                .offset(y: offset(column: column, index: index, unit: unit)).zIndex(Double(index))
+                        }
+                    }.frame(width: unit, height: max(minimumHeight - 16, height(column: column, unit: unit)), alignment: .top)
+
+                }
+            }.padding(8).frame(width: width, alignment: .topLeading)
+            if let source = dragSource {
+                draggedRun(source).offset(x: 8 + CGFloat(source.column) * step + dragTranslation.width,
+                                         y: 8 + offset(column: source.column, index: source.index, unit: unit) + dragTranslation.height)
+                    .shadow(color: .black.opacity(0.35), radius: 4, x: 2, y: 4).allowsHitTesting(false).accessibilityHidden(true)
             }
-        }.padding(8).frame(width: width, alignment: .topLeading)
+        }.frame(width: width, height: tableHeight, alignment: .topLeading).coordinateSpace(name: "spider.table")
+            .onChange(of: width) { _, _ in dragSource = nil; dragTranslation = .zero }
+            .onChange(of: game.paused) { _, paused in if paused { dragSource = nil; dragTranslation = .zero } }
     }
     @ViewBuilder private func cardView(_ card: PlayingCard, column: Int, index: Int, unit: CGFloat) -> some View {
         let choice = SpiderSelection(column: column, index: index)
         let view = XPCardView(card: card, faceUp: game.state.faceUp.contains(card.id), selected: game.selected?.column == column && index >= (game.selected?.index ?? Int.max), back: game.back)
             .frame(width: unit, height: unit * 1.45).contentShape(Rectangle())
-            .onTapGesture { game.tap(column: column, index: index) }
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
             .accessibilityLabel(game.state.faceUp.contains(card.id) ? "第 \(column + 1) 列，\(card.name)" : "第 \(column + 1) 列，暗牌")
             .accessibilityValue(game.selected == choice ? "已选择" : "")
             .accessibilityAction { game.tap(column: column, index: index) }.accessibilityIdentifier("spider.card.\(card.id)")
-        if game.canLift(choice) { view.draggable("spider:\(column):\(index)") }
-        else { view }
+        if game.canLift(choice) {
+            view.highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("spider.table"))
+                .onChanged { value in
+                    guard !game.paused, !game.state.won else { return }
+                    if dragSource == nil, hypot(value.translation.width, value.translation.height) >= 5 {
+                        dragSource = choice; game.selected = nil
+                    }
+                    if dragSource == choice { dragTranslation = value.translation }
+                }
+                .onEnded { value in
+                    if let source = dragSource {
+                        if value.location.y >= 8, value.location.y <= tableHeight - 8 {
+                            for target in 0..<10 {
+                                let x = 8 + CGFloat(target) * step
+                                if (x...(x + unit)).contains(value.location.x) { _ = game.move(source, to: target); break }
+                            }
+                        }
+                        dragSource = nil; dragTranslation = .zero
+                    } else if hypot(value.translation.width, value.translation.height) < 5 {
+                        game.tap(column: column, index: index)
+                    }
+                })
+        } else { view.onTapGesture { game.tap(column: column, index: index) } }
     }
+    private func draggedRun(_ source: SpiderSelection) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(game.state.columns[source.column].enumerated()).filter { $0.offset >= source.index }, id: \.element.id) { index, card in
+                XPCardView(card: card, back: game.back).frame(width: unit, height: unit * 1.45)
+                    .offset(y: offset(column: source.column, index: index, unit: unit) - offset(column: source.column, index: source.index, unit: unit))
+            }
+        }.frame(width: unit, height: height(column: source.column, unit: unit) - offset(column: source.column, index: source.index, unit: unit), alignment: .topLeading)
+    }
+
     private func offset(column: Int, index: Int, unit: CGFloat) -> CGFloat {
         game.state.columns[column].prefix(index).reduce(0) { $0 + (game.state.faceUp.contains($1.id) ? max(16, unit * 1.45 * 0.3) : max(6, unit * 1.45 * 0.1)) }
     }

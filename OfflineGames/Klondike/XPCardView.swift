@@ -7,6 +7,13 @@ struct XPCardView: View {
     var selected = false
     var back: KlondikeBack = .blue
     var body: some View {
+        face.overlay {
+            // Keep the same view tree when selection changes so an in-progress
+            // click or drag can finish on the original input view.
+            face.colorInvert().opacity(selected ? 1 : 0).allowsHitTesting(false)
+        }
+    }
+    private var face: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 4).fill(.white)
             if faceUp {
@@ -15,13 +22,6 @@ struct XPCardView: View {
             RoundedRectangle(cornerRadius: 4).stroke(.black, lineWidth: 0.8)
         }
         .clipShape(RoundedRectangle(cornerRadius: 4))
-        .colorInvert(selected ? 1 : 0)
-    }
-}
-
-private extension View {
-    @ViewBuilder func colorInvert(_ amount: Int) -> some View {
-        if amount == 1 { self.colorInvert() } else { self }
     }
 }
 

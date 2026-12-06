@@ -8,6 +8,15 @@ struct DoudizhuPlayEvent: Identifiable {
     let pattern: DoudizhuPattern
     let cards: [PlayingCard]
 }
+enum DoudizhuActionKind: String, Codable { case bid, play, pass }
+struct DoudizhuPlayerAction: Codable, Identifiable {
+    var player: Int
+    var kind: DoudizhuActionKind
+    var cards: [PlayingCard]
+    var title: String
+    var number: Int
+    var id: Int { player }
+}
 struct DoudizhuState: Codable {
     var hands: [[PlayingCard]] = [[], [], []]
     var bottom: [PlayingCard] = []
@@ -29,10 +38,14 @@ struct DoudizhuState: Codable {
     var actionNumber = 0
     var message = "轮到你叫分，最高叫分者成为地主。"
     var log: [String] = []
+    // Optional for compatibility with games saved before per-seat actions were added.
+    var playerActions: [DoudizhuPlayerAction]?
 }
 
 final class DoudizhuGame: ObservableObject {
-    static let names = ["你", "左家 AI", "右家 AI"]
+    static let names = ["你", "右家 AI", "左家 AI"]
+    static let aiDelay: Double = 2.5
+    static func nextPlayer(after player: Int) -> Int { (player + 1) % 3 }
     @Published var state: DoudizhuState
     @Published var selected: Set<Int> = []
     @Published var paused = false
@@ -70,13 +83,14 @@ final class DoudizhuGame: ObservableObject {
         state.bids[player] = value; state.bidsMade += 1
         if value > 0 { state.highestBid = value; state.highestBidder = player }
         event("\(Self.names[player])\(value == 0 ? "不叫" : "叫 \(value) 分")。")
+        recordAction(player, kind: .bid, title: value == 0 ? "不叫" : "叫 \(value) 分")
         if value == 3 || state.bidsMade == 3 {
             if let landlord = state.highestBidder {
                 state.landlord = landlord; state.hands[landlord] = Self.sort(state.hands[landlord] + state.bottom)
                 state.phase = .playing; state.currentPlayer = landlord
                 state.message = "\(Self.names[landlord])成为地主，先出牌。"
             } else { state = Self.deal(); state.message = "三家都不叫，重新发牌。" }
-        } else { state.currentPlayer = (player + 1) % 3 }
+        } else { state.currentPlayer = Self.nextPlayer(after: player) }
         save()
     }
     @discardableResult func play(_ cards: [PlayingCard]) -> Bool {
@@ -91,7 +105,8 @@ final class DoudizhuGame: ObservableObject {
         if player == 0 { selected = [] }
         lastPlayEvent = DoudizhuPlayEvent(player: player, pattern: pattern, cards: cards)
         event("\(Self.names[player])出\(pattern.kind.name)：\(cards.map(\.name).joined(separator: " "))")
-        if state.hands[player].isEmpty { finish(player) } else { state.currentPlayer = (player + 1) % 3 }
+        recordAction(player, kind: .play, title: pattern.announcement, cards: state.lastCards)
+        if state.hands[player].isEmpty { finish(player) } else { state.currentPlayer = Self.nextPlayer(after: player) }
         save(); ArcadeStyle.feedback(); return true
     }
     func playSelected() { guard state.currentPlayer == 0 else { return }; _ = play(state.hands[0].filter { selected.contains($0.id) }) }
@@ -100,7 +115,8 @@ final class DoudizhuGame: ObservableObject {
         let player = state.currentPlayer; state.passes += 1
         if player == 0 { selected = [] }
         event("\(Self.names[player])不出。")
-        state.currentPlayer = (player + 1) % 3
+        recordAction(player, kind: .pass, title: "不出")
+        state.currentPlayer = Self.nextPlayer(after: player)
         if state.passes == 2 { state.lastPattern = nil; state.lastCards = []; state.lastPlayer = nil; state.passes = 0; state.message = "其他两家不出，本轮由\(Self.names[state.currentPlayer])领出。" }
         save(); return true
     }
@@ -132,6 +148,23 @@ final class DoudizhuGame: ObservableObject {
             if let last = state.lastPlayer, last != state.landlord && player != state.landlord && cards.count != state.hands[player].count { pass() }
             else { play(cards) }
         } else { pass() }
+    }
+    func action(for player: Int) -> DoudizhuPlayerAction? {
+        if let action = state.playerActions?.first(where: { $0.player == player }) { return action }
+        if state.lastPlayer == player, let pattern = state.lastPattern {
+            return DoudizhuPlayerAction(player: player, kind: .play, cards: state.lastCards, title: pattern.announcement, number: state.actionNumber)
+        }
+        if state.bids.indices.contains(player), state.bids[player] >= 0, state.phase == .bidding {
+            let bid = state.bids[player]
+            return DoudizhuPlayerAction(player: player, kind: .bid, cards: [], title: bid == 0 ? "不叫" : "叫 \(bid) 分", number: 0)
+        }
+        return nil
+    }
+    private func recordAction(_ player: Int, kind: DoudizhuActionKind, title: String, cards: [PlayingCard] = []) {
+        var actions = state.playerActions ?? []
+        actions.removeAll { $0.player == player }
+        actions.append(DoudizhuPlayerAction(player: player, kind: kind, cards: cards, title: title, number: state.actionNumber))
+        state.playerActions = actions
     }
     private func event(_ message: String) { state.message = message; state.log.insert(message, at: 0); if state.log.count > 30 { state.log.removeLast() }; state.actionNumber += 1 }
     private func finish(_ winner: Int) {
